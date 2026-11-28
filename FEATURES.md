@@ -14,7 +14,7 @@
 
 Use **New Huddle** in the sidebar to create a named session. Search the complete bot catalog, select participants, then choose **Create huddle**. The same catalog powers the main bot selector and includes built-in and custom bots. Selected bots are saved automatically when needed; you do not have to add them beforehand.
 
-Ask a question in the huddle to gather each selected bot's perspective, show attributed replies, and produce a shared synthesis. Follow-up questions use the session's conversation history. Sessions remain in the sidebar and reopen without starting model work. Use **Edit huddle** to change the name or participants once its work finishes or is stopped.
+Ask a question in the huddle to gather each selected bot's perspective, show attributed replies, and produce a shared synthesis. Participant icons appear side by side with live activity and expandable results. After initial findings, participants review peer results within the configured consultation, per-bot and time budgets; exhausted limits can prevent some peer reviews. The final results separate individual findings from actual peer discussion. Follow-up questions use the session's conversation history. All saved sessions appear in the sidebar's Huddles section and reopen without starting model work. Use **Edit huddle** to change the name or participants once its work finishes or is stopped.
 
 Creating a huddle starts no model request. Sending a question may incur provider charges. Discussions and specialist research are read-only; the session does not authorize publication, transactions, or recurring jobs. The server's configured participant and time limits apply; failures and missing replies are reported explicitly. A configured conversational model is required.
 

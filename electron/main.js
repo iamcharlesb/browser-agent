@@ -3,7 +3,7 @@
  * Default browsing surface: docked WebContentsView (in-app), driven via Electron CDP.
  * Optional escape hatch: external Connected Chrome on port 9222 (handled by the agent server).
  */
-const { app, BrowserWindow, WebContentsView, session, shell, Menu, ipcMain, nativeImage, desktopCapturer } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, shell, Menu, ipcMain, nativeImage, desktopCapturer, clipboard } = require("electron");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
 const net = require("node:net");
@@ -30,10 +30,13 @@ const ELECTRON_CDP_PORT = Number(process.env.OPEN_BOTS_ELECTRON_CDP_PORT) || 933
 app.commandLine.appendSwitch("remote-debugging-port", String(ELECTRON_CDP_PORT));
 
 let mainWindow = null;
+let popoutWindow = null;
 let browserWorkspace = null;
 let browserBroker = null;
 let serverProcess = null;
 let serverPort = null;
+const downloadHookedSessions = new WeakSet();
+const allowedDownloadPaths = new Set();
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -150,14 +153,139 @@ function stopServer() {
   }
 }
 
+function attachDownloadEvents(ses) {
+  if (!ses || downloadHookedSessions.has(ses)) return;
+  downloadHookedSessions.add(ses);
+  ses.on("will-download", (_event, item) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const filename = item.getFilename() || "download";
+    const send = (state) => {
+      const savePath = item.getSavePath() || "";
+      if (savePath) allowedDownloadPaths.add(savePath);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("workspace:browser-download", {
+          id,
+          filename,
+          state,
+          receivedBytes: item.getReceivedBytes(),
+          totalBytes: item.getTotalBytes(),
+          savePath
+        });
+      }
+    };
+    send("progressing");
+    item.on("updated", (_ev, state) => send(state));
+    item.once("done", (_ev, state) => send(state));
+  });
+}
+
+function resolveProfileSession(profileId) {
+  const partition = !profileId || profileId === "default"
+    ? "persist:open-bots"
+    : `persist:pilo-profile-${profileId}`;
+  const ses = session.fromPartition(partition);
+  attachDownloadEvents(ses);
+  return ses;
+}
+
+function showBrowserContextMenu(tab, params) {
+  const wc = tab?.view?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  const nav = wc.navigationHistory;
+  const template = [
+    { label: "Back", enabled: Boolean(nav?.canGoBack?.()), click: () => nav?.goBack?.() },
+    { label: "Forward", enabled: Boolean(nav?.canGoForward?.()), click: () => nav?.goForward?.() },
+    wc.isLoading()
+      ? { label: "Stop", click: () => wc.stop() }
+      : { label: "Reload", click: () => wc.reload() },
+    { type: "separator" }
+  ];
+  if (params?.linkURL) {
+    template.push(
+      { label: "Open Link in New Tab", click: () => { try { browserWorkspace?.newTab(params.linkURL); } catch {} } },
+      { label: "Copy Link Address", click: () => clipboard.writeText(params.linkURL) },
+      { type: "separator" }
+    );
+  }
+  if (params?.selectionText) {
+    template.push({ label: "Copy", click: () => wc.copy() });
+  }
+  if (params?.isEditable) {
+    template.push(
+      { label: "Cut", click: () => wc.cut() },
+      { label: "Copy", click: () => wc.copy() },
+      { label: "Paste", click: () => wc.paste() },
+      { label: "Select All", click: () => wc.selectAll() }
+    );
+  }
+  if (params?.selectionText || params?.isEditable) template.push({ type: "separator" });
+  template.push(
+    { label: "Copy Page URL", click: () => clipboard.writeText(wc.getURL() || "") },
+    { label: "Inspect Element", click: () => wc.inspectElement(params?.x || 0, params?.y || 0) }
+  );
+  const win = popoutWindow && !popoutWindow.isDestroyed() ? popoutWindow : mainWindow;
+  Menu.buildFromTemplate(template).popup({ window: win || undefined });
+}
+
+function togglePopoutBrowser(enable) {
+  if (!browserWorkspace) return;
+  if (enable) {
+    if (popoutWindow && !popoutWindow.isDestroyed()) {
+      popoutWindow.focus();
+      return;
+    }
+    popoutWindow = new BrowserWindow({
+      width: 1200,
+      height: 820,
+      minWidth: 640,
+      minHeight: 480,
+      title: "Pilo Browser",
+      icon: path.join(PROJECT_ROOT, "static", "pilo-icon.png"),
+      backgroundColor: "#ffffff"
+    });
+    const syncPopoutBounds = () => {
+      if (!popoutWindow || popoutWindow.isDestroyed() || !browserWorkspace?.poppedOut) return;
+      const [width, height] = popoutWindow.getContentSize();
+      browserWorkspace.visible = true;
+      browserWorkspace.setBounds({ x: 0, y: 0, width, height });
+    };
+    browserWorkspace.attach(popoutWindow, { poppedOut: true });
+    syncPopoutBounds();
+    popoutWindow.on("resize", syncPopoutBounds);
+    popoutWindow.on("closed", () => {
+      popoutWindow = null;
+      if (mainWindow && !mainWindow.isDestroyed() && browserWorkspace) {
+        browserWorkspace.attach(mainWindow, { poppedOut: false });
+      }
+    });
+  } else if (popoutWindow && !popoutWindow.isDestroyed()) {
+    const win = popoutWindow;
+    popoutWindow = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      browserWorkspace.attach(mainWindow, { poppedOut: false });
+    }
+    win.close();
+  }
+}
+
 function ensureBrowserWorkspace() {
   if (!browserWorkspace) {
     browserWorkspace = new BrowserWorkspace({
       WebContentsView,
-      session: session.fromPartition("persist:open-bots"),
+      session: resolveProfileSession("default"),
+      resolveSession: resolveProfileSession,
       onChange(state) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("workspace:browser-state", state);
-      }
+        if (popoutWindow && !popoutWindow.isDestroyed()) {
+          const active = state.tabs.find(t => t.active);
+          popoutWindow.setTitle(active?.title ? `${active.title} — Pilo Browser` : "Pilo Browser");
+        }
+      },
+      onShortcut(action) {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("workspace:browser-shortcut", action);
+      },
+      onContextMenu: showBrowserContextMenu,
+      onPopoutToggle: togglePopoutBrowser
     });
   }
   return browserWorkspace;
@@ -291,12 +419,17 @@ function buildMenu() {
 }
 
 ipcMain.on("live-browser:bounds", (event, bounds) => {
-  if (isWorkspaceSender(event)) browserWorkspace?.setBounds(bounds);
+  if (isWorkspaceSender(event) && !browserWorkspace?.poppedOut) browserWorkspace?.setBounds(bounds);
 });
 ipcMain.on("live-browser:visible", (event, visible) => {
-  if (!isWorkspaceSender(event) || !browserWorkspace) return;
+  if (!isWorkspaceSender(event) || !browserWorkspace || browserWorkspace.poppedOut) return;
   browserWorkspace.visible = Boolean(visible);
   browserWorkspace.layout();
+});
+ipcMain.handle("workspace:reveal-download", (event, savePath) => {
+  if (!isWorkspaceSender(event)) throw new Error("Untrusted workspace sender.");
+  if (typeof savePath !== "string" || !allowedDownloadPaths.has(savePath)) throw new Error("Unknown download path.");
+  shell.showItemInFolder(savePath);
 });
 ipcMain.handle("workspace:browser-state", (event) => {
   if (!isWorkspaceSender(event)) throw new Error("Untrusted workspace sender.");
@@ -342,6 +475,7 @@ app.whenReady().then(boot).catch((err) => {
 
 app.on("before-quit", () => {
   app.isQuitting = true;
+  if (popoutWindow && !popoutWindow.isDestroyed()) popoutWindow.destroy();
   stopServer();
   browserWorkspace?.dispose();
   browserBroker?.server.close();

@@ -109,3 +109,92 @@ test("new-tab commands await navigation and snapshots replace stale blank titles
   await workspace.command({ type: "navigate", url: "https://reddit.example.test/r/testing" });
   assert.equal(workspace.tabs.length, 2, "current-tab navigation must not create a duplicate");
 });
+
+test("profile switching isolates Electron sessions and tracks favicons", async () => {
+  const sessions = new Map();
+  const resolveSession = (id) => {
+    if (!sessions.has(id)) sessions.set(id, { id });
+    return sessions.get(id);
+  };
+  class View {
+    constructor(options) {
+      this.options = options;
+      this.webContents = new EventEmitter();
+      Object.assign(this.webContents, {
+        url: "", title: "", destroyed: false, targetId: require("node:crypto").randomUUID(),
+        navigationHistory: { canGoBack: () => true, canGoForward: () => false, goBack() {}, goForward() {} },
+        getOrCreateDevToolsTargetId() { return this.targetId; },
+        getURL() { return this.url; }, getTitle() { return this.title; },
+        isLoading() { return false; }, isDestroyed() { return this.destroyed; },
+        setWindowOpenHandler(handler) { this.popup = handler; },
+        async loadURL(url) { this.url = url; this.emit("did-navigate"); },
+        close() { this.destroyed = true; }
+      });
+    }
+    setBounds(bounds) { this.bounds = bounds; }
+    setVisible(visible) { this.visible = visible; }
+  }
+  const children = new Set();
+  const window = { contentView: { addChildView(view) { children.add(view); }, removeChildView(view) { children.delete(view); } } };
+  const workspace = new BrowserWorkspace({ WebContentsView: View, resolveSession });
+  workspace.attach(window);
+  await workspace.command({ type: "navigate", url: "https://example.com" });
+  workspace.active().view.webContents.emit("page-favicon-updated", {}, ["javascript:alert(1)", "https://example.com/favicon.ico"]);
+  const snap = workspace.snapshot();
+  assert.equal(snap.profileId, "default");
+  assert.equal(snap.tabs[0].favicon, "https://example.com/favicon.ico");
+  assert.equal(snap.tabs[0].canGoBack, true);
+  assert.equal(snap.tabs[0].canGoForward, false);
+
+  const profileId = "11111111-1111-4111-8111-111111111111";
+  const oldTab = workspace.active();
+  const switched = await workspace.command({ type: "set_profile", profileId });
+  assert.equal(oldTab.view.webContents.destroyed, true);
+  assert.equal(switched.profileId, profileId);
+  assert.equal(workspace.active().view.options.webPreferences.session.id, profileId);
+  assert.equal(switched.tabs.length, 1);
+  assert.equal(switched.tabs[0].url, "about:blank");
+});
+
+test("popout command invokes toggle handler and re-attaching moves views cleanly", async () => {
+  const win1Children = new Set();
+  const win2Children = new Set();
+  const win1 = { contentView: { addChildView(v) { win1Children.add(v); }, removeChildView(v) { win1Children.delete(v); } } };
+  const win2 = { contentView: { addChildView(v) { win2Children.add(v); }, removeChildView(v) { win2Children.delete(v); } } };
+  let popoutRequested = null;
+  class View {
+    constructor() {
+      this.webContents = new EventEmitter();
+      Object.assign(this.webContents, {
+        url: "", title: "", destroyed: false, targetId: require("node:crypto").randomUUID(),
+        getOrCreateDevToolsTargetId() { return this.targetId; },
+        getURL() { return this.url; }, getTitle() { return this.title; },
+        isLoading() { return false; }, isDestroyed() { return this.destroyed; },
+        setWindowOpenHandler() {},
+        async loadURL(url) { this.url = url; this.emit("did-navigate"); },
+        close() { this.destroyed = true; }
+      });
+    }
+    setBounds(b) { this.bounds = b; }
+    setVisible(v) { this.visible = v; }
+  }
+  const workspace = new BrowserWorkspace({
+    WebContentsView: View,
+    session: {},
+    onPopoutToggle: (enable) => {
+      popoutRequested = enable;
+      workspace.attach(enable ? win2 : win1, { poppedOut: enable });
+    }
+  });
+  workspace.attach(win1);
+  assert.equal(win1Children.size, 1);
+  await workspace.command({ type: "popout", enabled: true });
+  assert.equal(popoutRequested, true);
+  assert.equal(workspace.snapshot().poppedOut, true);
+  assert.equal(win1Children.size, 0);
+  assert.equal(win2Children.size, 1);
+  await workspace.command({ type: "popout", enabled: false });
+  assert.equal(workspace.snapshot().poppedOut, false);
+  assert.equal(win1Children.size, 1);
+  assert.equal(win2Children.size, 0);
+});

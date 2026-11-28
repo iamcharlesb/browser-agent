@@ -1,7 +1,19 @@
 /** The desktop owns tabs; Playwright is an attached automation client. */
 export interface DesktopBrowserState {
   activeTabId: string | null;
-  tabs: Array<{ id: string; targetId: string; index: number; url: string; title: string; active: boolean }>;
+  profileId?: string;
+  tabs: Array<{
+    id: string;
+    targetId: string;
+    index: number;
+    url: string;
+    title: string;
+    favicon?: string;
+    active: boolean;
+    loading?: boolean;
+    canGoBack?: boolean;
+    canGoForward?: boolean;
+  }>;
 }
 
 export function desktopBrowserAvailable(): boolean {

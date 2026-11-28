@@ -30,7 +30,7 @@ Reset conversations control for one bot or all bots.
 
 Use **New Huddle** in the sidebar to create a named session. Search the complete bot catalog, select participants, then choose **Create huddle**. The same catalog powers the main bot selector and includes built-in and custom bots. Selected bots are saved automatically when needed; you do not have to add them beforehand.
 
-Ask a question in the huddle to gather each selected bot's perspective, show attributed replies, and produce a shared synthesis. Follow-up questions use the session's conversation history. Sessions remain in the sidebar and reopen without starting model work. Use **Edit huddle** to change the name or participants once its work finishes or is stopped.
+Ask a question in the huddle to gather each selected bot's perspective, show attributed replies, and produce a shared synthesis. Participant icons appear side by side with live activity and expandable results. After initial findings, participants review peer results within the configured consultation, per-bot and time budgets; exhausted limits can prevent some peer reviews. The final results separate individual findings from actual peer discussion. Follow-up questions use the session's conversation history. All saved sessions appear in the sidebar's Huddles section and reopen without starting model work. Use **Edit huddle** to change the name or participants once its work finishes or is stopped.
 
 Creating a huddle starts no model request. Sending a question may incur provider charges. Discussions and specialist research are read-only; the session does not authorize publication, transactions, or recurring jobs. The server's configured participant and time limits apply; failures and missing replies are reported explicitly. A configured conversational model is required.
 
@@ -45,6 +45,19 @@ requests. The Pilo CLI supplies this header. Custom local clients must send an
 Origin matching the server URL. Google sign-in callbacks retain their separate
 nonce, CSRF and token verification. This remains a local, single-operator service;
 Origin checks do not authenticate other processes on the same computer.
+
+## Terminal process isolation
+
+Terminal commands require an OS sandbox by default: macOS Seatbelt or Linux
+bubblewrap (`bwrap`). Missing support blocks execution. On macOS, descendants
+cannot create a separate session or process group; on Linux, commands run in a
+PID namespace. Stop, timeout, and parent exit terminate background children,
+including children that clear their environment or become orphaned.
+
+Network access is denied by default. Set `PILO_TERMINAL_ALLOW_NETWORK=1` in the
+local environment when needed. `PILO_TERMINAL_SANDBOX=unsafe-allow-unsandboxed`
+explicitly permits execution when no backend exists; that opt-out does not offer
+OS confinement. These controls do not provide account or tenant isolation.
 
 ## Approvals and conversation flow
 

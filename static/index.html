@@ -1157,6 +1157,50 @@ dialog::backdrop {
 
 .header-engine-switch { display:inline-flex; align-items:center; margin-right:4px; }
 .header-engine-select { border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text); font:600 12px var(--font-ui); padding:7px 28px 7px 10px; min-width:116px; cursor:pointer; }
+.composer-engine-wrap { margin-right: 0; flex-shrink: 0; }
+.composer-engine-wrap .header-engine-select {
+  height: 30px;
+  padding: 0 24px 0 9px;
+  min-width: 96px;
+  border-radius: 999px;
+  background: var(--surface-subtle, #f4f6f9);
+  border-color: transparent;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.composer-engine-wrap .header-engine-select:hover,
+.composer-engine-wrap .header-engine-select:focus {
+  border-color: var(--border);
+  background: #fff;
+  color: var(--text);
+}
+.topbar-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.055);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+.topbar-segmented .header-pill-btn {
+  height: 26px;
+  min-width: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+}
+.topbar-segmented .header-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.65);
+}
+.topbar-segmented .header-pill-btn.active {
+  background: #fff;
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
 
 /* Workspace Split & Draggable Panel Resizers */
 #workspace {
@@ -1197,6 +1241,8 @@ dialog::backdrop {
 }
 .desktop-mac #topbar button,
 .desktop-mac #topbar input,
+.desktop-mac #topbar select,
+.desktop-mac #topbar .header-engine-switch,
 .desktop-mac #topbar a,
 .desktop-mac #agent-chip { -webkit-app-region: no-drag; }
 .desktop-mac #topbar { background: var(--canvas); }
@@ -2026,6 +2072,179 @@ dialog::backdrop {
   color: var(--text);
   font-weight: 600;
 }
+.browser-tab-favicon {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.browser-tab-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.8px solid rgba(15, 23, 42, 0.16);
+  border-top-color: var(--accent, #2563eb);
+  border-radius: 50%;
+  flex-shrink: 0;
+  animation: spin 0.75s linear infinite;
+}
+.browser-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+.browser-tab-action {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.browser-tab-action:hover {
+  background: rgba(15, 23, 42, 0.07);
+  color: var(--text);
+}
+#browser-agent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  background: #eff6ff;
+  border-bottom: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+#browser-agent-bar[hidden] { display: none; }
+.browser-agent-bar-left { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.agent-drive-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  flex-shrink: 0;
+}
+#browser-takeover-btn {
+  border: 1px solid #93c5fd;
+  background: #fff;
+  color: #1d4ed8;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+#browser-takeover-btn:hover { background: #dbeafe; }
+#browser-panel.agent-driving #browser-viewport {
+  box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.45);
+}
+#browser-download-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  background: #f8fafc;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+  flex: 0 0 auto;
+}
+#browser-download-toast[hidden] { display: none; }
+#browser-download-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.browser-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+  max-width: 340px;
+}
+.browser-quick-link {
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.browser-quick-link:hover {
+  border-color: #cbd5e1;
+  color: var(--text);
+  background: #f8fafc;
+}
+#command-palette-modal {
+  padding: 0;
+  width: min(92vw, 520px);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cmdp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.cmdp-input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  font-size: 14px;
+  background: transparent;
+  color: var(--text);
+}
+.cmdp-kbd {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.cmdp-list {
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmdp-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px 10px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+.cmdp-item.active, .cmdp-item:hover { background: #f1f5f9; }
+.cmdp-meta { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.cmdp-empty { padding: 18px; text-align: center; color: var(--muted); font-size: 12.5px; }
+#browser-panel.terminal-mode #browser-agent-bar,
+#browser-panel.artifact-mode #browser-agent-bar,
+#browser-panel.utility-mode #browser-agent-bar { display: none; }
 .browser-tab-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4204,35 +4423,27 @@ dialog.modal-dialog::backdrop {
         </div>
       </div>
       <div class="topbar-right">
-        <div class="header-engine-switch">
-          <select id="agent-engine-select" class="header-engine-select" aria-label="Agent execution engine">
-            <option value="openai-sdk">Open AI</option>
-            <option value="cheap">Pilo Agent</option>
-          </select>
-        </div>
         <button id="stop-run-btn" class="header-pill-btn danger" hidden title="Stop current bot run" aria-label="Stop current bot run">
           <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
         </button>
-        <button id="header-new-btn" class="header-pill-btn" title="Create New Bot (Name, Role & Icon)" aria-label="Create New Bot">
+        <button id="header-new-btn" class="header-pill-btn" title="Create New Bot" aria-label="Create New Bot">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
-        <button id="browser-profiles-btn" class="header-pill-btn" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Switch separate browser login sessions" aria-label="Browser profiles">Profiles: Default</button>
-        <button id="header-connect-btn" class="header-pill-btn header-signin-btn" title="Sign in with Google or manage Account" aria-label="Sign in or Account">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <span id="header-connect-label" class="btn-label">Sign in</span>
-        </button>
+        <button id="browser-profiles-btn" class="header-pill-btn" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Switch local browser profiles or sign in" aria-label="Browser profiles">Profiles: Default</button>
         <button id="header-schedule-btn" class="header-pill-btn" title="Scheduled Tasks" aria-label="Scheduled Tasks">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
         </button>
-        <button id="header-settings-btn" class="header-pill-btn" title="Model & Local / Zero-Cloud Settings" aria-label="Model & Local Settings">
+        <button id="header-settings-btn" class="header-pill-btn" title="Settings & Local Models (⌘K for Command Palette)" aria-label="Model & Local Settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
-        <button id="toggle-terminal-btn" class="header-pill-btn" title="Toggle Local Terminal (Runs behind the browser — no cloud required)" aria-label="Toggle Local Terminal">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        </button>
-        <button id="toggle-browser-btn" class="header-pill-btn" title="Toggle Browser Workspace" aria-label="Toggle Browser Workspace">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/></svg>
-        </button>
+        <div class="topbar-segmented" role="group" aria-label="Workspace panels">
+          <button id="toggle-terminal-btn" class="header-pill-btn" title="Local Terminal (⌘J)" aria-label="Toggle Local Terminal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </button>
+          <button id="toggle-browser-btn" class="header-pill-btn" title="Browser Workspace (⌘B)" aria-label="Toggle Browser Workspace">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/></svg>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -4475,6 +4686,12 @@ dialog.modal-dialog::backdrop {
               <button type="button" id="schedule-button" class="composer-action" aria-label="Schedule task" title="Schedule a recurring or future task"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></button>
               <button type="button" id="auto-approve-toggle" class="composer-action approval-action" aria-label="Approve for me" title="Asking before sensitive actions (terminal commands, file writes, financial/external tasks). Click to auto-approve instead."><span id="auto-approve-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 19 6v5c0 4.4-2.7 7.8-7 10-4.3-2.2-7-5.6-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="composer-action-label" aria-hidden="true">Approve for me</span></button>
               <button type="button" id="learn-mode-button" class="composer-action" aria-label="Learn mode" title="Learn mode: rehearse this task, grade the experience, and show me what to fix" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4 3 8l9 4 9-4-9-4Z"/><path d="M7 10.5V15c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-4.5"/><path d="M21 8v5"/></svg><span class="composer-action-label" aria-hidden="true">Learn</span></button>
+              <div class="header-engine-switch composer-engine-wrap" title="Agent execution engine">
+                <select id="agent-engine-select" class="header-engine-select" aria-label="Agent execution engine">
+                  <option value="openai-sdk">Open AI</option>
+                  <option value="cheap">Pilo Agent</option>
+                </select>
+              </div>
               <label class="sr-only" for="composer-model-select">Choose model</label>
               <div class="composer-model-wrap" title="Choose model"><select id="composer-model-select" aria-label="Choose model" title="Choose model">
 <option value="local-engine">Local Engine</option>
@@ -4682,16 +4899,28 @@ dialog.modal-dialog::backdrop {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></svg>
           </button>
         </div>
+        <div id="browser-agent-bar" hidden>
+          <span class="browser-agent-bar-left"><span class="agent-drive-dot" aria-hidden="true"></span><span id="browser-agent-bar-text">Bot is browsing…</span></span>
+          <button type="button" id="browser-takeover-btn">Take Over</button>
+        </div>
         <div id="browser-viewport">
           <div id="browser-placeholder">
             <div class="browser-empty-card">
               <span class="browser-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c2.2 2.4 3.2 5.4 3.2 9s-1 6.6-3.2 9c-2.2-2.4-3.2-5.4-3.2-9S9.8 5.4 12 3Z"/></svg></span>
-              <strong>Your browser is ready</strong>
-              <p class="browser-empty-copy">Enter a website above, or ask your bot to open a page here.</p>
+              <strong id="browser-empty-title">Your browser is ready</strong>
+              <p id="browser-empty-copy" class="browser-empty-copy">Enter a website above, or ask your bot to open a page here.</p>
+              <div id="browser-quick-links" class="browser-quick-links" aria-label="Quick launch sites"></div>
               <span class="browser-local-note"><span aria-hidden="true">●</span> Private · Runs locally on your machine</span>
             </div>
           </div>
           <img id="browser-screen" alt="Live agent browser" draggable="false"/>
+        </div>
+        <div id="browser-download-toast" hidden role="status" aria-live="polite">
+          <span id="browser-download-text">Downloading…</span>
+          <span id="browser-download-actions">
+            <button type="button" id="browser-download-reveal" class="btn-secondary" style="padding:3px 8px;font-size:11.5px;" hidden>Show in Finder</button>
+            <button type="button" id="browser-download-dismiss" class="browser-tab-close" aria-label="Dismiss download notification">✕</button>
+          </span>
         </div>
         <div id="artifact-preview" aria-label="Artifact preview">
           <div class="artifact-preview-bar">
@@ -4805,15 +5034,27 @@ dialog.modal-dialog::backdrop {
 
 <dialog id="browser-profiles-modal" class="modal-dialog" closedby="any" style="width:min(92vw,440px);" aria-labelledby="browser-profiles-title">
   <div class="modal-inner">
-    <div class="modal-header"><h2 id="browser-profiles-title">Browser profiles</h2><button type="button" class="modal-close" data-close-modal="browser-profiles-modal" aria-label="Close">✕</button></div>
-    <p>Keep separate website logins, cookies and sessions. Your bots and Pilo account stay the same.</p>
+    <div class="modal-header"><h2 id="browser-profiles-title">Profiles</h2><button type="button" class="modal-close" data-close-modal="browser-profiles-modal" aria-label="Close">✕</button></div>
+    <p>Use the local Default profile for workstation browsing, create separate browser profiles, or optionally sign in for persistent sync.</p>
     <div class="form-field"><label for="browser-profile-select">Active profile</label><select id="browser-profile-select" aria-label="Active browser profile"></select></div>
     <form id="browser-profile-create">
       <div class="form-field"><label for="browser-profile-name">New profile name</label><input id="browser-profile-name" maxlength="60" required placeholder="Work, Personal, Client…" /></div>
       <div class="modal-actions"><button type="submit" class="btn-secondary">Create profile</button></div>
     </form>
     <p id="browser-profile-status" role="status">New profiles start signed out. Switch only when work is idle.</p>
+    <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+      <p id="profile-account-summary" style="margin:0;font-size:12px;color:var(--muted);">Using local Default profile (no sign-in required).</p>
+      <button type="button" id="profile-account-btn" class="btn-secondary" style="white-space:nowrap;">Sign in</button>
+    </div>
   </div>
+</dialog>
+<dialog id="command-palette-modal" class="modal-dialog" closedby="any" aria-label="Command palette">
+  <div class="cmdp-head">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="command-palette-input" class="cmdp-input" type="search" placeholder="Jump to bot, tab, profile, or action…" autocomplete="off" aria-label="Filter commands" />
+    <span class="cmdp-kbd">Esc</span>
+  </div>
+  <div id="command-palette-list" class="cmdp-list" role="listbox"></div>
 </dialog>
 <!-- Sign-In & Connect Apps Modal -->
 <dialog id="connect-modal" class="modal-dialog" closedby="any" aria-labelledby="connect-modal-title" style="width:min(92vw, 420px);">
@@ -5842,6 +6083,17 @@ dialog.modal-dialog::backdrop {
     statusBadge.className = "status-badge " + (running ? "running" : "ready");
     statusBadgeText.textContent = text || (running ? "Working" : "Ready");
     stopRunBtn.hidden = !running;
+    var agentBar = document.getElementById("browser-agent-bar");
+    var agentBarText = document.getElementById("browser-agent-bar-text");
+    if (agentBar) {
+      agentBar.hidden = !running;
+      if (agentBarText && running) {
+        var curBot = activeAgent();
+        agentBarText.textContent = (curBot ? curBot.name : "Bot") + " is active — click Take Over to pause and browse";
+      }
+      if (browserPanelEl) browserPanelEl.classList.toggle("agent-driving", running);
+      if (typeof syncLiveBrowserChrome === "function") syncLiveBrowserChrome();
+    }
     syncComposerAction();
     chipAvatar.classList.add("is-expressive");
     chipAvatar.classList.toggle("is-working", botIsWorking && activeAgentId === runningAgentId);
@@ -7095,10 +7347,17 @@ dialog.modal-dialog::backdrop {
     return { model: modelId, provider: provider };
   };
 
+  var nativeBrowserState = null;
+
   function syncLiveBrowserChrome() {
     scheduleBrowserViewportResize();
     var panelVisible = workspace.classList.contains("has-browser") && !browserPanelEl.classList.contains("terminal-mode") && !browserPanelEl.classList.contains("artifact-mode") && !browserPanelEl.classList.contains("utility-mode") && !document.querySelector("dialog[open]");
-    var useEmbeddedView = Boolean(desktopApi) && embeddedAvailable && currentSessionMode === "embedded" && panelVisible;
+    var activeNativeTab = nativeBrowserState && Array.isArray(nativeBrowserState.tabs)
+      ? nativeBrowserState.tabs.find(function(item) { return item.active; })
+      : null;
+    var nativePoppedOut = Boolean(nativeBrowserState && nativeBrowserState.poppedOut);
+    var nativeHasPage = !nativePoppedOut && (!nativeBrowserState || !Array.isArray(nativeBrowserState.tabs) || nativeBrowserState.tabs.length > 1 || Boolean(activeNativeTab && activeNativeTab.url && activeNativeTab.url !== "about:blank"));
+    var useEmbeddedView = Boolean(desktopApi) && embeddedAvailable && currentSessionMode === "embedded" && panelVisible && nativeHasPage;
     browserPanelEl.classList.toggle("embedded-live", useEmbeddedView);
     if (!workspace.classList.contains("has-browser") || !workspace.classList.contains("chat-collapsed")) appEl.classList.remove("browser-focus");
     if (useEmbeddedView) closeBrowserFrames();
@@ -8161,10 +8420,12 @@ dialog.modal-dialog::backdrop {
   function renderBrowserTabs(tabs) {
     var container = document.getElementById("browser-tabs");
     if (!container || !Array.isArray(tabs)) return;
-    var signature = JSON.stringify(tabs);
+    var showSingleNativeTab = usesNativeBrowser() && tabs.length === 1 && tabs[0] && tabs[0].url && tabs[0].url !== "about:blank";
+    var poppedOut = Boolean(nativeBrowserState && nativeBrowserState.poppedOut);
+    var signature = JSON.stringify({ tabs: tabs, showSingle: showSingleNativeTab, poppedOut: poppedOut });
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
-    if (tabs.length <= 1) {
+    if (tabs.length <= 1 && !showSingleNativeTab && !poppedOut) {
       container.hidden = true;
       container.innerHTML = "";
       return;
@@ -8175,13 +8436,28 @@ dialog.modal-dialog::backdrop {
       var el = document.createElement("div");
       el.className = "browser-tab" + (tab.active ? " active" : "");
       var label = tab.title || tab.url || ("Tab " + (tab.index + 1));
+      var iconHtml = "";
+      if (tab.loading) {
+        iconHtml = '<span class="browser-tab-spinner" aria-hidden="true"></span>';
+      } else if (typeof tab.favicon === "string" && /^https?:\/\//i.test(tab.favicon)) {
+        iconHtml = '<img class="browser-tab-favicon" src="' + esc(tab.favicon) + '" alt="" aria-hidden="true"/>';
+      }
       el.innerHTML =
+        iconHtml +
         '<span class="browser-tab-title">' + esc(label) + "</span>" +
         '<button type="button" class="browser-tab-close" title="Close tab">✕</button>';
+      var faviconEl = el.querySelector(".browser-tab-favicon");
+      if (faviconEl) faviconEl.onerror = function() { faviconEl.remove(); };
       el.onclick = function(e) {
         if (e.target.closest(".browser-tab-close")) return;
         remoteInput({ type: "switch_tab", index: tab.index });
       };
+      el.addEventListener("auxclick", function(e) {
+        if (e.button === 1) {
+          e.preventDefault();
+          remoteInput({ type: "close_tab", index: tab.index });
+        }
+      });
       var closeBtn = el.querySelector(".browser-tab-close");
       if (closeBtn) {
         closeBtn.onclick = function(e) {
@@ -8191,6 +8467,26 @@ dialog.modal-dialog::backdrop {
       }
       container.appendChild(el);
     });
+    var addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "browser-tab-new";
+    addBtn.title = "New tab (⌘T)";
+    addBtn.setAttribute("aria-label", "New tab");
+    addBtn.textContent = "+";
+    addBtn.onclick = function() {
+      remoteInput({ type: "new_tab", url: "about:blank" });
+      if (browserAddress) { browserAddress.value = ""; browserAddress.focus(); }
+    };
+    container.appendChild(addBtn);
+    if (usesNativeBrowser()) {
+      var popoutBtn = document.createElement("button");
+      popoutBtn.type = "button";
+      popoutBtn.className = "browser-tab-action";
+      popoutBtn.title = poppedOut ? "Dock browser back into Pilo" : "Pop out browser into its own window";
+      popoutBtn.textContent = poppedOut ? "Dock" : "Pop out";
+      popoutBtn.onclick = function() { remoteInput({ type: "popout", enabled: !poppedOut }); };
+      container.appendChild(popoutBtn);
+    }
   }
 
   function isRunBusyError(err) {
@@ -9704,20 +10000,246 @@ dialog.modal-dialog::backdrop {
     if (signedInBtn) signedInBtn.hidden = true;
   }
 
+  var DEFAULT_QUICK_SITES = [
+    { label: "localhost:3000", url: "http://localhost:3000" },
+    { label: "github.com", url: "https://github.com" },
+    { label: "google.com", url: "https://www.google.com" },
+    { label: "news.ycombinator.com", url: "https://news.ycombinator.com" }
+  ];
+  function loadRecentSites() {
+    try {
+      var raw = JSON.parse(localStorage.getItem("piloRecentUrls") || "[]");
+      return Array.isArray(raw) ? raw.filter(function(item) { return item && typeof item.url === "string" && /^https?:\/\//i.test(item.url); }).slice(0, 6) : [];
+    } catch { return []; }
+  }
+  function rememberVisitedSite(url) {
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    try {
+      var parsed = new URL(url);
+      var label = parsed.host;
+      var originUrl = parsed.origin + "/";
+      var list = loadRecentSites().filter(function(item) { return item.label !== label; });
+      list.unshift({ label: label, url: originUrl });
+      localStorage.setItem("piloRecentUrls", JSON.stringify(list.slice(0, 6)));
+      renderBrowserQuickLinks();
+    } catch {}
+  }
+  function renderBrowserQuickLinks() {
+    var box = document.getElementById("browser-quick-links");
+    if (!box) return;
+    var emptyTitle = document.getElementById("browser-empty-title");
+    var emptyCopy = document.getElementById("browser-empty-copy");
+    if (nativeBrowserState && nativeBrowserState.poppedOut) {
+      if (emptyTitle) emptyTitle.textContent = "Browser popped out";
+      if (emptyCopy) emptyCopy.textContent = "Pilo Browser is open in its own window.";
+      box.innerHTML = '<button type="button" class="browser-quick-link" id="browser-dock-back-btn">Dock back into Pilo</button>';
+      var dockBtn = document.getElementById("browser-dock-back-btn");
+      if (dockBtn) dockBtn.onclick = function() { remoteInput({ type: "popout", enabled: false }); };
+      return;
+    }
+    if (emptyTitle) emptyTitle.textContent = "Your browser is ready";
+    if (emptyCopy) emptyCopy.textContent = "Enter a website above, or ask your bot to open a page here.";
+    var recent = loadRecentSites();
+    var items = recent.length ? recent : DEFAULT_QUICK_SITES;
+    box.innerHTML = "";
+    items.slice(0, 4).forEach(function(item) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "browser-quick-link";
+      btn.textContent = item.label;
+      btn.onclick = function() { openInteractiveBrowser(item.url, false); };
+      box.appendChild(btn);
+    });
+  }
+  renderBrowserQuickLinks();
+
+  var RELOAD_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+  var STOP_LOAD_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
   function applyNativeBrowserState(state) {
     if (!state || !usesNativeBrowser() || browserPanelEl.classList.contains("artifact-mode")) return;
+    nativeBrowserState = state;
     var tab = state.tabs.find(function(item) { return item.active; });
     if (tab && document.activeElement !== browserAddress) browserAddress.value = tab.url === "about:blank" ? "" : tab.url;
+    if (tab && tab.url && tab.url !== "about:blank") rememberVisitedSite(tab.url);
+    var backBtn = document.getElementById("browser-back");
+    var forwardBtn = document.getElementById("browser-forward");
+    var reloadBtn = document.getElementById("browser-reload");
+    if (backBtn && tab && typeof tab.canGoBack === "boolean") backBtn.disabled = !tab.canGoBack;
+    if (forwardBtn && tab && typeof tab.canGoForward === "boolean") forwardBtn.disabled = !tab.canGoForward;
+    if (reloadBtn && tab) {
+      var isLoading = Boolean(tab.loading);
+      reloadBtn.dataset.loading = isLoading ? "1" : "0";
+      reloadBtn.title = isLoading ? "Stop loading" : "Reload (⌘R)";
+      reloadBtn.setAttribute("aria-label", isLoading ? "Stop loading" : "Reload");
+      reloadBtn.innerHTML = isLoading ? STOP_LOAD_ICON_SVG : RELOAD_ICON_SVG;
+    }
+    renderBrowserQuickLinks();
     renderBrowserTabs(state.tabs);
     syncLiveBrowserChrome();
   }
   if (desktopApi && desktopApi.onBrowserState) {
     desktopApi.onBrowserState(applyNativeBrowserState);
     desktopApi.getBrowserState().then(applyNativeBrowserState).catch(function() {});
+    if (desktopApi.onBrowserShortcut) {
+      desktopApi.onBrowserShortcut(function(action) {
+        if (action === "focus_address" && browserAddress) {
+          if (!workspace.classList.contains("has-browser")) showBrowser();
+          browserAddress.focus();
+          browserAddress.select();
+        }
+      });
+    }
+    if (desktopApi.onBrowserDownload) {
+      var dlToast = document.getElementById("browser-download-toast");
+      var dlText = document.getElementById("browser-download-text");
+      var dlReveal = document.getElementById("browser-download-reveal");
+      var dlDismiss = document.getElementById("browser-download-dismiss");
+      var lastDownloadPath = "";
+      if (dlDismiss) dlDismiss.onclick = function() { if (dlToast) dlToast.hidden = true; syncLiveBrowserChrome(); };
+      if (dlReveal) dlReveal.onclick = function() { if (lastDownloadPath && desktopApi.revealDownload) desktopApi.revealDownload(lastDownloadPath).catch(function() {}); };
+      desktopApi.onBrowserDownload(function(item) {
+        if (!dlToast || !dlText || !item) return;
+        dlToast.hidden = false;
+        lastDownloadPath = item.savePath || "";
+        if (item.state === "completed") {
+          dlText.textContent = "Saved " + item.filename;
+          if (dlReveal) dlReveal.hidden = !lastDownloadPath;
+        } else if (item.state === "cancelled" || item.state === "interrupted") {
+          dlText.textContent = "Download " + item.state + ": " + item.filename;
+          if (dlReveal) dlReveal.hidden = true;
+        } else {
+          var pct = item.totalBytes > 0 ? " (" + Math.round((item.receivedBytes / item.totalBytes) * 100) + "%)" : "";
+          dlText.textContent = "Downloading " + item.filename + pct + "…";
+          if (dlReveal) dlReveal.hidden = true;
+        }
+        syncLiveBrowserChrome();
+      });
+    }
     new MutationObserver(function() { syncLiveBrowserChrome(); }).observe(document.body, {
       subtree: true, attributes: true, attributeFilter: ["open"]
     });
   }
+
+  // Command Palette (⌘K / Ctrl+K) + Workspace shortcuts (⌘B, ⌘J, ⌘L)
+  var cmdPaletteModal = document.getElementById("command-palette-modal");
+  var cmdPaletteInput = document.getElementById("command-palette-input");
+  var cmdPaletteList = document.getElementById("command-palette-list");
+  var cmdPaletteItems = [];
+  var cmdPaletteIndex = 0;
+
+  function buildCommandPaletteItems() {
+    var items = [
+      { label: "Toggle Browser Workspace", meta: "⌘B", run: function() { toggleBrowserBtn.click(); } },
+      { label: "Toggle Local Terminal", meta: "⌘J", run: function() { if (toggleTerminalBtn) toggleTerminalBtn.click(); } },
+      { label: "Switch Browser Profile", meta: "Profiles", run: function() { document.getElementById("browser-profiles-btn").click(); } },
+      { label: "Settings & Models", meta: "Settings", run: function() { document.getElementById("header-settings-btn").click(); } },
+      { label: "Scheduled Tasks", meta: "Schedules", run: function() { document.getElementById("header-schedule-btn").click(); } },
+      { label: "Create New Bot", meta: "Bot", run: function() { openCreateBotModal(); } }
+    ];
+    if (usesNativeBrowser()) {
+      var popped = Boolean(nativeBrowserState && nativeBrowserState.poppedOut);
+      items.push(
+        { label: popped ? "Dock Browser Back into Pilo" : "Pop Out Browser Window", meta: "Browser", run: function() { remoteInput({ type: "popout", enabled: !popped }); } },
+        { label: "Open Browser DevTools", meta: "Browser", run: function() { remoteInput({ type: "devtools" }); } },
+        { label: "New Browser Tab", meta: "⌘T", run: function() { showBrowser(); remoteInput({ type: "new_tab", url: "about:blank" }); if (browserAddress) { browserAddress.value = ""; browserAddress.focus(); } } }
+      );
+      if (nativeBrowserState && Array.isArray(nativeBrowserState.tabs)) {
+        nativeBrowserState.tabs.forEach(function(tab) {
+          if (!tab.url || tab.url === "about:blank") return;
+          items.push({
+            label: tab.title || tab.url,
+            meta: "Tab " + (tab.index + 1),
+            run: function() { showBrowser(); remoteInput({ type: "switch_tab", index: tab.index }); }
+          });
+        });
+      }
+    }
+    if (Array.isArray(agents)) {
+      agents.forEach(function(agent) {
+        if (!agent || !agent.id || !agent.name) return;
+        items.push({
+          label: agent.name,
+          meta: "Bot",
+          run: function() { selectAgent(agent.id); }
+        });
+      });
+    }
+    return items;
+  }
+
+  function renderCommandPalette() {
+    if (!cmdPaletteList || !cmdPaletteInput) return;
+    var q = cmdPaletteInput.value.trim().toLowerCase();
+    var all = buildCommandPaletteItems();
+    cmdPaletteItems = q ? all.filter(function(item) {
+      return (item.label + " " + item.meta).toLowerCase().indexOf(q) !== -1;
+    }) : all;
+    if (cmdPaletteIndex >= cmdPaletteItems.length) cmdPaletteIndex = 0;
+    cmdPaletteList.innerHTML = "";
+    if (!cmdPaletteItems.length) {
+      cmdPaletteList.innerHTML = '<div class="cmdp-empty">No matching commands, tabs, or bots.</div>';
+      return;
+    }
+    cmdPaletteItems.forEach(function(item, idx) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cmdp-item" + (idx === cmdPaletteIndex ? " active" : "");
+      btn.innerHTML = '<span>' + esc(item.label) + '</span><span class="cmdp-meta">' + esc(item.meta) + '</span>';
+      btn.onclick = function() {
+        cmdPaletteModal.close();
+        item.run();
+      };
+      cmdPaletteList.appendChild(btn);
+    });
+  }
+
+  function openCommandPalette() {
+    if (!cmdPaletteModal || !cmdPaletteInput) return;
+    cmdPaletteInput.value = "";
+    cmdPaletteIndex = 0;
+    renderCommandPalette();
+    if (!cmdPaletteModal.open) cmdPaletteModal.showModal();
+    cmdPaletteInput.focus();
+  }
+
+  if (cmdPaletteInput) {
+    cmdPaletteInput.addEventListener("input", function() { cmdPaletteIndex = 0; renderCommandPalette(); });
+    cmdPaletteInput.addEventListener("keydown", function(e) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (cmdPaletteItems.length) { cmdPaletteIndex = (cmdPaletteIndex + 1) % cmdPaletteItems.length; renderCommandPalette(); }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (cmdPaletteItems.length) { cmdPaletteIndex = (cmdPaletteIndex - 1 + cmdPaletteItems.length) % cmdPaletteItems.length; renderCommandPalette(); }
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        var chosen = cmdPaletteItems[cmdPaletteIndex];
+        if (chosen) { cmdPaletteModal.close(); chosen.run(); }
+      }
+    });
+  }
+
+  window.addEventListener("keydown", function(e) {
+    var mod = (desktopApi && desktopApi.platform === "darwin") || /Mac/i.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!mod || e.altKey || e.shiftKey) return;
+    var key = String(e.key || "").toLowerCase();
+    if (key === "k") {
+      e.preventDefault();
+      if (cmdPaletteModal && cmdPaletteModal.open) cmdPaletteModal.close();
+      else openCommandPalette();
+    } else if (key === "b") {
+      e.preventDefault();
+      if (toggleBrowserBtn) toggleBrowserBtn.click();
+    } else if (key === "j") {
+      e.preventDefault();
+      if (toggleTerminalBtn) toggleTerminalBtn.click();
+    } else if (key === "l" && usesNativeBrowser() && workspace.classList.contains("has-browser") && !browserPanelEl.classList.contains("terminal-mode") && !browserPanelEl.classList.contains("artifact-mode") && !browserPanelEl.classList.contains("utility-mode")) {
+      e.preventDefault();
+      browserAddress.focus();
+      browserAddress.select();
+    }
+  });
 
   var remoteInput = OpenBotsBrowserRuntime.createInputQueue(function(payload) {
     if (usesNativeBrowser() && desktopApi.browserCommand) {
@@ -10586,6 +11108,9 @@ dialog.modal-dialog::backdrop {
       browserAddress.value = "";
       renderBrowserTabs([]);
       renderSessionModeUI();
+      if (usesNativeBrowser() && desktopApi && desktopApi.getBrowserState) {
+        desktopApi.getBrowserState().then(applyNativeBrowserState).catch(function() {});
+      }
       browserProfileStatus.textContent = "Profile selected. Open a website to use its saved logins, or sign in once for a new profile.";
     }).catch(function(error) { browserProfileStatus.textContent = error.message; return loadBrowserProfiles(); }).finally(function() { browserProfileSelect.disabled = false; });
   }
@@ -11138,8 +11663,19 @@ dialog.modal-dialog::backdrop {
   document.getElementById("browser-forward").onclick = function() { remoteInput({ type: "forward" }); };
   document.getElementById("browser-reload").onclick = function() {
     if (browserPanelEl.classList.contains("artifact-mode") && openArtifactPreview(browserAddress.value)) return;
+    if (usesNativeBrowser() && this.dataset.loading === "1") {
+      remoteInput({ type: "stop" });
+      return;
+    }
     remoteInput({ type: "reload" });
   };
+  var takeoverBtn = document.getElementById("browser-takeover-btn");
+  if (takeoverBtn) {
+    takeoverBtn.onclick = function() {
+      stopRun();
+      status.textContent = "Bot paused — you have control of the browser.";
+    };
+  }
   document.getElementById("browser-new-tab").onclick = function() { remoteInput({ type: "new_tab", url: "https://www.google.com/" }); };
   document.getElementById("browser-collapse-btn").onclick = function() {
     workspace.classList.remove("has-browser");
@@ -11515,6 +12051,16 @@ dialog.modal-dialog::backdrop {
     if (headerConnectBtn) {
       headerConnectBtn.classList.toggle("signed-in", Boolean(googleIdentityUser));
       headerConnectBtn.hidden = Boolean(googleIdentityUser);
+    }
+    var profileAccountSummary = document.getElementById("profile-account-summary");
+    var profileAccountBtn = document.getElementById("profile-account-btn");
+    if (profileAccountSummary) {
+      profileAccountSummary.textContent = googleIdentityUser
+        ? "Signed in as " + (googleIdentityUser.email || googleIdentityUser.name || "Google account") + "."
+        : "Using local Default profile (no sign-in required).";
+    }
+    if (profileAccountBtn) {
+      profileAccountBtn.textContent = googleIdentityUser ? "Manage account" : "Sign in";
     }
 
     if (badgeEl) {
@@ -11968,9 +12514,20 @@ dialog.modal-dialog::backdrop {
       });
   };
 
-  document.getElementById("connect-apps-btn").onclick = openConnectModal;
-  document.getElementById("profile-avatar-btn").onclick = openConnectModal;
-  document.getElementById("header-connect-btn").onclick = openConnectModal;
+  var connectAppsBtn = document.getElementById("connect-apps-btn");
+  if (connectAppsBtn) connectAppsBtn.onclick = openConnectModal;
+  var profileAvatarBtn = document.getElementById("profile-avatar-btn");
+  if (profileAvatarBtn) profileAvatarBtn.onclick = openConnectModal;
+  var headerConnectBtnEl = document.getElementById("header-connect-btn");
+  if (headerConnectBtnEl) headerConnectBtnEl.onclick = openConnectModal;
+  var profileAccountBtnEl = document.getElementById("profile-account-btn");
+  if (profileAccountBtnEl) {
+    profileAccountBtnEl.onclick = function() {
+      var profilesModal = document.getElementById("browser-profiles-modal");
+      if (profilesModal && profilesModal.open) profilesModal.close();
+      openConnectModal();
+    };
+  }
   var googleLoginGuestBtn = document.getElementById("google-login-guest-btn");
   if (googleLoginGuestBtn) googleLoginGuestBtn.onclick = function() { activateGuestSession(true); };
   // First visit (or cleared storage): enter Guest immediately — no interstitial choice.

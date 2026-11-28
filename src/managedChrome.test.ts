@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromeLaunchArgs, ensureManagedChrome } from "./managedChrome";
+import { chromeLaunchArgs, ensureManagedChrome, managedChromeEnabled } from "./managedChrome";
+
+test("managed Chrome is opt-in only so desktop defaults to Pilo's native browser", () => {
+  const prevEmbedded = process.env.OPEN_BOTS_EMBEDDED;
+  const prevManaged = process.env.BROWSER_AGENT_MANAGED_CHROME;
+  try {
+    process.env.OPEN_BOTS_EMBEDDED = "1";
+    delete process.env.BROWSER_AGENT_MANAGED_CHROME;
+    assert.equal(managedChromeEnabled(), false);
+    process.env.BROWSER_AGENT_MANAGED_CHROME = "1";
+    assert.equal(managedChromeEnabled(), true);
+  } finally {
+    if (prevEmbedded === undefined) delete process.env.OPEN_BOTS_EMBEDDED;
+    else process.env.OPEN_BOTS_EMBEDDED = prevEmbedded;
+    if (prevManaged === undefined) delete process.env.BROWSER_AGENT_MANAGED_CHROME;
+    else process.env.BROWSER_AGENT_MANAGED_CHROME = prevManaged;
+  }
+});
 
 test("managed Chrome uses a dedicated profile and local debugging without automation or security-disabling flags", () => {
   const args = chromeLaunchArgs("http://127.0.0.1:9222", "/tmp/profile with spaces");

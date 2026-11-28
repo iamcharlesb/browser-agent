@@ -14,23 +14,46 @@ function resolveBrowserUrl(value) {
   return target;
 }
 
+function safeFaviconUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return "";
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 class BrowserWorkspace {
-  constructor({ WebContentsView, session, onChange = () => {} }) {
+  constructor({ WebContentsView, session, resolveSession, onChange = () => {}, onShortcut = () => {}, onContextMenu = null, onPopoutToggle = null }) {
     this.WebContentsView = WebContentsView;
-    this.session = session;
+    this.profileId = "default";
+    this.resolveSession = typeof resolveSession === "function" ? resolveSession : () => session;
+    this.session = session || this.resolveSession("default");
     this.onChange = onChange;
+    this.onShortcut = onShortcut;
+    this.onContextMenu = typeof onContextMenu === "function" ? onContextMenu : null;
+    this.onPopoutToggle = typeof onPopoutToggle === "function" ? onPopoutToggle : null;
     this.tabs = [];
     this.activeId = null;
     this.window = null;
+    this.poppedOut = false;
     this.visible = false;
     this.bounds = { x: 0, y: 0, width: 0, height: 0 };
   }
 
-  attach(window) {
+  attach(window, { poppedOut = false } = {}) {
+    if (this.window && this.window !== window) {
+      for (const tab of this.tabs) {
+        try { this.window.contentView.removeChildView(tab.view); } catch {}
+      }
+    }
     this.window = window;
+    this.poppedOut = Boolean(poppedOut);
     for (const tab of this.tabs) window.contentView.addChildView(tab.view);
     if (!this.tabs.length) this.newTab("about:blank");
     this.layout();
+    this.changed();
   }
 
   active() { return this.tabs.find(tab => tab.id === this.activeId); }
@@ -38,11 +61,24 @@ class BrowserWorkspace {
   snapshot() {
     return {
       activeTabId: this.activeId,
-      tabs: this.tabs.map((tab, index) => ({
-        id: tab.id, targetId: tab.view.webContents.getOrCreateDevToolsTargetId(), index, url: tab.view.webContents.getURL() || "about:blank",
-        title: this.tabTitle(tab), active: tab.id === this.activeId,
-        loading: tab.view.webContents.isLoading()
-      }))
+      profileId: this.profileId,
+      poppedOut: this.poppedOut,
+      tabs: this.tabs.map((tab, index) => {
+        const wc = tab.view.webContents;
+        const nav = wc.navigationHistory;
+        return {
+          id: tab.id,
+          targetId: wc.getOrCreateDevToolsTargetId(),
+          index,
+          url: wc.getURL() || "about:blank",
+          title: this.tabTitle(tab),
+          favicon: tab.favicon || "",
+          active: tab.id === this.activeId,
+          loading: wc.isLoading(),
+          canGoBack: Boolean(nav?.canGoBack?.()),
+          canGoForward: Boolean(nav?.canGoForward?.())
+        };
+      })
     };
   }
 
@@ -67,13 +103,56 @@ class BrowserWorkspace {
       session: this.session, contextIsolation: true, nodeIntegration: false, sandbox: true
     } });
     // Keep browser identity unmodified. Automation target IDs stay on the private broker.
-    const tab = { id, view };
+    const tab = { id, view, favicon: "" };
     this.tabs.push(tab);
     this.activeId = id;
     this.window?.contentView.addChildView(view);
     for (const event of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
-      view.webContents.on(event, () => this.changed());
+      view.webContents.on(event, () => {
+        if (event === "did-navigate") tab.favicon = "";
+        this.changed();
+      });
     }
+    view.webContents.on("page-favicon-updated", (_event, favicons) => {
+      const next = Array.isArray(favicons) ? favicons.map(safeFaviconUrl).find(Boolean) || "" : "";
+      if (next !== tab.favicon) {
+        tab.favicon = next;
+        this.changed();
+      }
+    });
+    view.webContents.on("context-menu", (_event, params) => {
+      if (this.onContextMenu) this.onContextMenu(tab, params);
+    });
+    view.webContents.on("before-input-event", (event, input) => {
+      if (!input || input.type !== "keyDown") return;
+      const mod = process.platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
+      if (!mod) return;
+      const key = String(input.key || "").toLowerCase();
+      if (key === "l" && !input.shift && !input.alt) {
+        event.preventDefault();
+        this.onShortcut("focus_address");
+      } else if (key === "t" && !input.shift && !input.alt) {
+        event.preventDefault();
+        this.newTab("about:blank");
+        this.onShortcut("focus_address");
+      } else if (key === "w" && !input.shift && !input.alt) {
+        event.preventDefault();
+        this.removeTab(tab);
+      } else if (key === "r" && !input.alt) {
+        event.preventDefault();
+        view.webContents.reload();
+      } else if (key === "[" && !input.shift && !input.alt) {
+        event.preventDefault();
+        if (view.webContents.navigationHistory?.canGoBack?.()) view.webContents.navigationHistory.goBack();
+      } else if (key === "]" && !input.shift && !input.alt) {
+        event.preventDefault();
+        if (view.webContents.navigationHistory?.canGoForward?.()) view.webContents.navigationHistory.goForward();
+      } else if (key === "i" && input.alt) {
+        event.preventDefault();
+        if (view.webContents.isDevToolsOpened?.()) view.webContents.closeDevTools();
+        else view.webContents.openDevTools?.({ mode: "detach" });
+      }
+    });
     view.webContents.on("will-navigate", (event, url) => {
       try { resolveBrowserUrl(url); } catch { event.preventDefault(); }
     });
@@ -123,10 +202,31 @@ class BrowserWorkspace {
     this.layout();
   }
 
+  setProfile(profileId) {
+    const nextId = typeof profileId === "string" && /^(?:default|[0-9a-f-]{36})$/.test(profileId) ? profileId : "default";
+    if (nextId === this.profileId) return this.snapshot();
+    const attachedWindow = this.window;
+    this.profileId = nextId;
+    this.session = this.resolveSession(nextId);
+    const oldTabs = this.tabs;
+    this.tabs = [];
+    this.activeId = null;
+    for (const tab of oldTabs) {
+      attachedWindow?.contentView.removeChildView(tab.view);
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    }
+    if (attachedWindow) this.newTab("about:blank");
+    this.layout();
+    this.changed();
+    return this.snapshot();
+  }
+
   async command(input) {
     const type = input?.type;
     let tab = this.active();
-    if (type === "new_tab") {
+    if (type === "set_profile") {
+      return this.setProfile(input.profileId);
+    } else if (type === "new_tab") {
       const opened = this.newTab(input.url);
       await opened.navigation;
     } else if (type === "switch_tab" || type === "close_tab") {
@@ -140,10 +240,21 @@ class BrowserWorkspace {
       if (!tab) tab = this.newTab("about:blank");
       const wc = tab.view.webContents;
       if (type === "navigate") await wc.loadURL(resolveBrowserUrl(input.url));
-      else if (type === "back") { if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); }
-      else if (type === "forward") { if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); }
+      else if (type === "back") { if (wc.navigationHistory?.canGoBack?.()) wc.navigationHistory.goBack(); }
+      else if (type === "forward") { if (wc.navigationHistory?.canGoForward?.()) wc.navigationHistory.goForward(); }
       else if (type === "reload") wc.reload();
-      else throw new Error("Unsupported browser workspace command.");
+      else if (type === "stop") wc.stop?.();
+      else if (type === "devtools") {
+        if (wc.isDevToolsOpened?.()) wc.closeDevTools();
+        else wc.openDevTools?.({ mode: "detach" });
+      } else if (type === "popout") {
+        if (this.onPopoutToggle) this.onPopoutToggle(typeof input.enabled === "boolean" ? input.enabled : !this.poppedOut);
+      } else if (type === "zoom") {
+        const current = typeof wc.getZoomLevel === "function" ? wc.getZoomLevel() : 0;
+        const next = input.direction === "in" ? Math.min(5, current + 0.5)
+          : input.direction === "out" ? Math.max(-3, current - 0.5) : 0;
+        wc.setZoomLevel?.(next);
+      } else throw new Error("Unsupported browser workspace command.");
     }
     this.layout();
     this.changed();

@@ -14,6 +14,7 @@ import { OutlookAction, runOutlookAction } from "./outlookAddon";
 import { redactSecrets } from "./security";
 import { workspaceCode, guardedCodePatch } from "./workspaceCode";
 import { resolveWorkspacePath } from "./workspacePaths";
+import { buildTerminalSpawnSpec, terminateTerminalProcessTree } from "./osSandbox";
 import { fetchUrlText, hostedSearchConfig, hostedWebSearch } from "./webResearch";
 import { prepareHtmlArtifact, qualityReport } from "./htmlArtifact";
 import {
@@ -692,17 +693,27 @@ export async function runTerminalCommand(
   const clampedTimeout = Math.min(Math.max(Number(timeoutMs) || 15_000, 1_000), 60_000);
   const startedAt = Date.now();
 
+  const spawnSpec = buildTerminalSpawnSpec(trimmed, {
+    workspaceRoot: WORKSPACE_ROOT,
+    cwd: resolvedCwd
+  });
+
   const entry = await new Promise<TerminalCommandEntry>((resolvePromise) => {
-    const child = spawn(trimmed, {
-      cwd: resolvedCwd, shell: true, detached: process.platform !== "win32",
+    const child = spawn(spawnSpec.command, spawnSpec.args, {
+      cwd: resolvedCwd,
+      shell: spawnSpec.shell,
+      detached: process.platform !== "win32",
       env: { ...sanitizedTerminalEnv(), PAGER: "cat", GIT_PAGER: "cat" },
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stdout = "", stderr = "", failure = "";
+    let terminated = false;
     const terminate = () => {
+      if (terminated) return;
+      terminated = true;
+      terminateTerminalProcessTree(child.pid);
       try {
-        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
+        child.kill("SIGKILL");
       } catch { /* already exited */ }
     };
     const abort = () => { failure = "Stopped by user."; terminate(); };
@@ -718,6 +729,7 @@ export async function runTerminalCommand(
       if (stdout.length + stderr.length > 2 * 1024 * 1024) { failure = "Output limit exceeded."; terminate(); }
     });
     child.on("error", error => { failure = error.message; });
+    child.once("exit", terminate);
     child.on("close", (code) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", abort);

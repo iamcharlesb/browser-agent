@@ -29,5 +29,18 @@ contextBridge.exposeInMainWorld("openBotsDesktop", {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on("workspace:browser-state", listener);
     return () => ipcRenderer.removeListener("workspace:browser-state", listener);
+  },
+  onBrowserShortcut(callback) {
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on("workspace:browser-shortcut", listener);
+    return () => ipcRenderer.removeListener("workspace:browser-shortcut", listener);
+  },
+  onBrowserDownload(callback) {
+    const listener = (_event, item) => callback(item);
+    ipcRenderer.on("workspace:browser-download", listener);
+    return () => ipcRenderer.removeListener("workspace:browser-download", listener);
+  },
+  revealDownload(savePath) {
+    return ipcRenderer.invoke("workspace:reveal-download", savePath);
   }
 });

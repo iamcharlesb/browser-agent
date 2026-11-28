@@ -25,6 +25,7 @@ import { modelCatalog, modelConfigurationIssue, modelPricing, resolveModel } fro
 /** Local web UI for the browser agent: a chat-style task box with a live step feed. */
 
 import { ensureManagedChrome, managedChromeEnabled } from "./managedChrome";
+import { desktopBrowserAvailable, desktopBrowserRequest } from "./desktopBrowser";
 import { emptyTaskMemory, loadTaskMemory, mergeConversationTurns, parseConversationMemory, recentConversationContext, rememberEvent, rememberTurn, saveTaskMemory, taskMemoryContext } from "./taskMemory";
 import { isSearchEngineResultsUrl, isSearchEngineSiteUrl } from "./searchRouting";
 import { workspaceCode } from "./workspaceCode";
@@ -145,8 +146,14 @@ const observer = new ConversationObserver(join(DATA_ROOT, ".browser-agent-observ
 const workflowOrchestrator = new WorkflowOrchestrator(join(DATA_ROOT, ".browser-agent-workflows"));
 const browserProfiles = new BrowserProfiles(join(DATA_ROOT, ".browser-agent-profiles"));
 let switchingBrowserProfile = false;
+function usesNativeDesktopBrowser(): boolean {
+  return embeddedBrowserAvailable() && !managedChromeEnabled();
+}
 function browserSessionConfig(mode: SessionMode, options: Parameters<typeof defaultSessionConfig>[1] = {}) {
   const profile = browserProfiles.active();
+  if (mode === "embedded" || (profile.id !== "default" && usesNativeDesktopBrowser() && mode !== "cdp")) {
+    return defaultSessionConfig("embedded", options);
+  }
   return profile.id === "default" ? defaultSessionConfig(mode, options) : {
     ...defaultSessionConfig("cdp", { ...options, cdpEndpoint: `http://127.0.0.1:${profile.port}` }),
     userDataDir: browserProfiles.directory(profile.id), managedChrome: true
@@ -579,10 +586,11 @@ async function recoverWorkflowQueue(): Promise<void> {
   }
 }
 let activeSession: BrowserSession | null = null;
-/** Desktop prefers normal Chrome with an in-app live view; native tabs are an advanced option. */
+/** Desktop defaults to Pilo's native in-app browser; external Chrome CDP is opt-in. */
 function resolveDefaultSessionMode(): SessionMode {
+  if (usesNativeDesktopBrowser()) return "embedded";
   if (browserProfiles.active().id !== "default") return "cdp";
-  return managedChromeEnabled() ? "cdp" : embeddedBrowserAvailable() ? "embedded" : "persistent";
+  return managedChromeEnabled() ? "cdp" : "persistent";
 }
 let activeSessionMode: SessionMode = resolveDefaultSessionMode();
 let schedules: ScheduledTask[] = [];
@@ -1158,7 +1166,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
     const scheduled = schedules.find(item => item.id === body.scheduleId);
     if (!scheduled || (scheduled.browserProfileId || "default") !== browserProfiles.active().id) throw new Error("Scheduled work must run in its saved browser profile; select that profile before retrying.");
   }
-  if (browserProfiles.active().id !== "default") body = { ...body, sessionMode: "cdp" };
+  if (browserProfiles.active().id !== "default" && !usesNativeDesktopBrowser()) body = { ...body, sessionMode: "cdp" };
   validateRunModel(body);
   if (switchingBrowserProfile) throw new Error("Browser profile switch in progress. Retry when it completes.");
   if (resettingConversations) throw new Error("Conversation reset is in progress. Try again when it finishes.");
@@ -2212,10 +2220,13 @@ function parseSessionMode(value: unknown): SessionMode | undefined {
 }
 
 function profileDirForMode(mode: SessionMode): string {
-  if (browserProfiles.active().id !== "default") return browserProfiles.directory(browserProfiles.active().id);
+  const activeProfile = browserProfiles.active();
+  if (mode === "embedded") {
+    return activeProfile.id === "default" ? DEFAULT_EMBEDDED_PROFILE_LABEL : `Pilo Browser (${activeProfile.name})`;
+  }
+  if (activeProfile.id !== "default") return browserProfiles.directory(activeProfile.id);
   if (mode === "guest") return "Ephemeral Guest Context";
   if (mode === "cdp") return DEFAULT_CDP_PROFILE_DIR;
-  if (mode === "embedded") return DEFAULT_EMBEDDED_PROFILE_LABEL;
   return activeSession?.controller.profileDir ?? browserSessionConfig(mode).userDataDir;
 }
 
@@ -2241,7 +2252,7 @@ async function openLoginSession(
   tabs: Awaited<ReturnType<BrowserController["getTabs"]>>;
   navigationError: string | null;
 }> {
-  const targetMode = browserProfiles.active().id !== "default" ? "cdp" : requestedMode ?? activeSessionMode;
+  const targetMode = browserProfiles.active().id !== "default" && !usesNativeDesktopBrowser() ? "cdp" : requestedMode ?? activeSessionMode;
   const modeChanged = Boolean(activeSession && sessionModeMismatch(activeSession.controller, targetMode));
 
   // During an active task run, never open/replace a second Chromium — reuse the bot's browser
@@ -3036,7 +3047,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       sessionKind: activeSession?.kind ?? null,
       sessionMode: activeSessionMode,
       defaultSessionMode: resolveDefaultSessionMode(),
-      desktopBrowserEngine: managedChromeEnabled() ? "chrome-cdp-v1" : "native-v1",
+      desktopBrowserEngine: managedChromeEnabled() ? "chrome-cdp-v1" : "native-v2",
       embeddedAvailable: embeddedBrowserAvailable(),
       electronCdpPort: embeddedBrowserAvailable()
         ? Number(process.env.OPEN_BOTS_ELECTRON_CDP_PORT) || DEFAULT_ELECTRON_CDP_PORT
@@ -3135,6 +3146,9 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
         browserProfiles.select(body.id);
         for (const memory of botSessionMemory.values()) { memory.browserRequested = false; memory.browserOffered = false; }
         activeSessionMode = resolveDefaultSessionMode();
+        if (activeSessionMode === "embedded" && desktopBrowserAvailable()) {
+          await desktopBrowserRequest({ type: "set_profile", profileId: browserProfiles.active().id });
+        }
       } finally { switchingBrowserProfile = false; }
       sendJson(res, 200, { ...browserProfiles.list(), sessionMode: activeSessionMode });
     } catch (error) { sendJson(res, 400, { detail: (error as Error).message }); }
@@ -3143,7 +3157,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   if (req.method === "POST" && url.pathname === "/api/session/mode") {
     try {
       const body = (await readJsonBody(req)) as Record<string, unknown>;
-      const mode = browserProfiles.active().id !== "default" ? "cdp" : parseSessionMode(body.mode) ?? resolveDefaultSessionMode();
+      const mode = browserProfiles.active().id !== "default" && !usesNativeDesktopBrowser() ? "cdp" : parseSessionMode(body.mode) ?? resolveDefaultSessionMode();
       const changed = activeSessionMode !== mode;
       activeSessionMode = mode;
       if (changed && activeSession && !runSlots.browserRunId) {
@@ -4285,4 +4299,7 @@ server.listen(PORT, HOST, () => {
   void recoverWorkflowQueue().catch(error => console.error("Could not recover workflow state:", redactSecrets((error as Error).message)))
     .finally(() => { asyncQueueReady = true; asyncAgentQueue.resume(); });
   void eventStream.start(localBus);
+  if (usesNativeDesktopBrowser() && desktopBrowserAvailable() && browserProfiles.active().id !== "default") {
+    void desktopBrowserRequest({ type: "set_profile", profileId: browserProfiles.active().id }).catch(() => undefined);
+  }
 });

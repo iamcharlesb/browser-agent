@@ -5,8 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
 export function managedChromeEnabled(): boolean {
-  return process.env.BROWSER_AGENT_MANAGED_CHROME === "1" ||
-    (process.env.OPEN_BOTS_EMBEDDED === "1" && process.env.BROWSER_AGENT_MANAGED_CHROME !== "0");
+  return process.env.BROWSER_AGENT_MANAGED_CHROME === "1";
 }
 
 export function chromeLaunchArgs(endpoint: string, profileDir: string): string[] {
