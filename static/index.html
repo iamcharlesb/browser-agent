@@ -3274,6 +3274,17 @@ dialog::backdrop {
   border: 0;
   background: #fff;
 }
+#artifact-preview-body:has(> iframe) {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+#artifact-preview-body > iframe {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
 #artifact-preview-body > img {
   width: auto;
   max-width: 100%;
@@ -6891,9 +6902,12 @@ body {
   var embeddedAvailable = false;
   var desktopApi = window.openBotsDesktop || null;
   if (desktopApi && desktopApi.platform === "darwin") document.documentElement.classList.add("desktop-mac");
-  if (desktopApi && !storedSessionMode) {
+  // Saved modes from the web UI must not launch a separate browser at desktop startup.
+  // External Chrome remains available through the explicit connection controls.
+  if (desktopApi && desktopApi.browserCommand) {
     currentSessionMode = "embedded";
     storedSessionMode = "embedded";
+    localStorage.setItem("openBotsSessionMode", "embedded");
   }
   var currentInteractionMode = "turbo";
   localStorage.setItem("openBotsInteractionMode", currentInteractionMode);
@@ -10821,10 +10835,10 @@ body {
     status.textContent = record
       ? record.connectionError ? "Reconnecting to this bot…" : waitingForRunInput ? "This bot needs your approval or verification."
         : record.status === "following" ? "Preparing the next discussion step…"
-        : record.lastStep ? runStepActivity(record.lastStep) : "Thinking…"
+        : record.lastStep ? "" : "Thinking…"
       : queued ? "Queued for an available execution slot." : "";
-    stepCounter.textContent = record && record.lastStep ? "Step " + record.lastStep.step : "";
-    setRunPresence(record && !waitingForRunInput && !liveStepFeedBubble ? status.textContent : null);
+    stepCounter.textContent = "";
+    setRunPresence(record && !waitingForRunInput && !liveStepFeedBubble ? (record.lastStep ? runStepActivity(record.lastStep) : status.textContent) : null);
     if (renderPending && record && record.pendingEvent) {
       var pending = record.pendingEvent;
       if (pending.type === "privileged_approval_required" || !record.pendingRendered) {
@@ -11395,13 +11409,13 @@ body {
       var tool = String(e.toolName || "");
       var stepText = e.message || e.toolName || "working";
       var activity = runStepActivity(e);
-      status.textContent = "Step " + e.step + ": " + activity;
+      status.textContent = "";
       setRunPresence(null);
       var stepExpression = PiloCharacters.forStep(e);
       document.querySelectorAll(".run-presence .agent-avatar, #chip-avatar").forEach(function(el) {
         setBotExpression(el, stepExpression);
       });
-      stepCounter.textContent = "Step " + e.step;
+      stepCounter.textContent = "";
       var artifactIsImage = e.artifactUrl && /\.(png|jpe?g|webp|gif|svg)(?:\?|$)/i.test(e.artifactUrl);
       var artifactLink = e.artifactUrl
         ? (artifactIsImage

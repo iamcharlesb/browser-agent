@@ -511,7 +511,9 @@ export function browserSessionConfig(
     });
   }
   if (mode === "guest") {
-    return defaultBrowserConfig({ headless: options.headless ?? true, guestMode: true });
+    // Desktop already provides the interactive surface. Guest isolation must not
+    // spawn an additional visible Chrome for Testing window.
+    return defaultBrowserConfig({ headless: embeddedBrowserAvailable() ? true : options.headless ?? true, guestMode: true });
   }
   return defaultBrowserConfig({ channel: "chrome", headless: false, userDataDir: DEFAULT_CHROME_PROFILE_DIR });
 }

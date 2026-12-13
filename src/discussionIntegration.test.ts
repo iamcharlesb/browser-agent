@@ -259,6 +259,12 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.locator('#messages a').filter({hasText:'Open old preview link'}).click();
         await page.frameLocator('#artifact-preview-body iframe').locator('h1').waitFor();
         assert.equal(await page.frameLocator('#artifact-preview-body iframe').locator('h1').innerText(),'Working inline preview');
+        await page.waitForFunction(() => {
+          const frame = document.querySelector('#artifact-preview-body > iframe')!.getBoundingClientRect();
+          const body = document.querySelector('#artifact-preview-body')!.getBoundingClientRect();
+          return frame.height > 0 && Math.abs(frame.bottom - body.bottom) < 1 && Math.abs(frame.top - body.top) < 1;
+        });
+
         assert.equal(await page.locator('#browser-address').inputValue(),base+'/api/artifacts/preview-workspace.html');
         assert.notEqual(await page.title(),'UNSAFE_PREVIEW');
         assert.equal(await page.evaluate(()=>(window as any).previewNativeVisible),false,'native browser must not cover the artifact');
@@ -284,8 +290,8 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.route(base + '/api/login', route => { pendingLogin = route; });
         await page.addInitScript(() => localStorage.setItem('openBotsSessionMode','cdp'));
         await page.reload();
-        await page.locator('#messages').evaluate(el => el.insertAdjacentHTML('beforeend','<a id="late-live-link" href="https://example.com/">Open live site</a>'));
-        await page.locator('#late-live-link').click();
+        assert.equal(await page.evaluate(() => localStorage.getItem('openBotsSessionMode')), 'embedded', 'desktop startup ignores stale external browser preferences');
+        await page.locator('#signin-chrome-btn').evaluate((button: HTMLButtonElement) => button.click());
         await waitFor(() => pendingLogin, value => Boolean(value));
         await page.locator('#messages a').filter({hasText:'Open old preview link'}).click();
         await page.frameLocator('#artifact-preview-body iframe').getByText('Refreshed inline preview').waitFor();
@@ -1157,6 +1163,11 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       try {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         page.setDefaultTimeout(5000);
+        // This is a layout check. Browser controls must never launch a real session.
+        await page.route(base + '/api/login**', route => route.fulfill({
+          json: {sessionMode: 'guest', url: 'about:blank', tabs: []}
+        }));
+
         await page.addInitScript(() => {
           localStorage.setItem("piloBotIconStyle", "classic");
           localStorage.setItem("agentFireworksAgentsV2", JSON.stringify([

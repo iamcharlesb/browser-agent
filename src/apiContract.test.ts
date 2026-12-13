@@ -23,6 +23,20 @@ import {
 } from "./browserController";
 
 describe("saved Chrome session", () => {
+  it("desktop guest login never opens a separate Chrome for Testing window", () => {
+    const previous = process.env.OPEN_BOTS_EMBEDDED;
+    process.env.OPEN_BOTS_EMBEDDED = "1";
+    try {
+      const config = browserSessionConfig("guest", { headless: false });
+      assert.equal(config.headless, true);
+      assert.equal(config.guestMode, true);
+      assert.equal(browserSessionConfig("embedded").embeddedMode, true);
+    } finally {
+      if (previous === undefined) delete process.env.OPEN_BOTS_EMBEDDED;
+      else process.env.OPEN_BOTS_EMBEDDED = previous;
+    }
+  });
+
   it("keeps attended login and task execution in visible Chrome with its own profile", () => {
     const config = browserSessionConfig("persistent", { headless: true });
     assert.equal(config.channel, "chrome");

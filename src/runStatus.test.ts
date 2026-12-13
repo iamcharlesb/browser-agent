@@ -27,9 +27,9 @@ test("restoring a running bot uses readable activity instead of raw tool JSON", 
   vm.createContext(context);
   vm.runInContext(source("runStepActivity") + source("restoreSelectedRun"), context);
   context.restoreSelectedRun(false);
-  assert.equal(context.status.textContent, "Reading workspace knowledge");
+  assert.equal(context.status.textContent, "");
   assert.equal(context.presence, "Reading workspace knowledge");
-  assert.equal(context.stepCounter.textContent, "Step 2");
+  assert.equal(context.stepCounter.textContent, "");
   for (const message of ['  {"browserProfile":{}}', '[{"id":"default"}]']) {
     assert.equal(context.runStepActivity({ message }), "Thinking");
   }
