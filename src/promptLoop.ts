@@ -348,11 +348,22 @@ const PLATFORM_ACTION_REQUEST = new RegExp(
   `|\\b(?:tweet|repost|retweet)\\s+(?:this|it|that)\\b`,
   "i"
 );
-const DRAFTING_ONLY_REQUEST = /^(?:please\s+)?(?:can you\s+|could you\s+)?(?:draft|write|suggest|brainstorm|give me|come up with)\s+(?:a|an|some|the)\b/i;
+
+const PLATFORM_TARGET = new RegExp(`\\b${PLATFORM_NAMES}\\b`, "i");
+const SOCIAL_TARGET = /\b(?:posts?|reels?|handles?|followers?|accounts?|profiles?|comments?|dms?|stories|creators?)\b|@[\w.]+/i;
+const SOCIAL_ACTION = /\b(?:engage|engate|interact|connect)\s+(?:with|on)\b|\b(?:comment on|respond to|reply to|follow|unfollow|repost|dm)\s+|(?:^|\b(?:please|you|and|then|also)\s+|:\s*)like\s+(?!to\b)/i;
+const ACCOUNT_INSPECTION = /\b(?:check|review|read|audit|inspect|show|compare|analy[sz]e|look at)\b[^.!?\n]{0,60}\b(?:my|our)\b[^.!?\n]{0,45}\b(?:inbox|calendar|messages|notifications|dms|insights|analytics|followers|posts|dashboard|account|profile)\b/i;
 
 function isPlatformBrowserAction(request: string): boolean {
   const trimmed = request.trim();
-  if (!trimmed || DRAFTING_ONLY_REQUEST.test(trimmed)) return false;
+  if (!trimmed || /\b(?:draft only|text only|offline only)\b/i.test(trimmed)) return false;
+  // Distinguish requests for suggested copy or strategy from operating a live account.
+  if (/^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:write|draft|suggest|brainstorm|describe|explain|give me|come up with|plan|create a plan)\b/i.test(trimmed)
+      && !/\b(?:then|and)\s+(?:publish|upload|post|send|engage|interact|comment|reply)\b/i.test(trimmed)) return false;
+  if (ACCOUNT_INSPECTION.test(trimmed)) return true;
+  if (/\b(?:how to|ways to|strategies to|tips to|do not|don['’]?t|never)\s+(?:engage|interact|like|follow|comment|reply|post)\b/i.test(trimmed)) return false;
+  const action = SOCIAL_ACTION.exec(trimmed);
+  if (action && (PLATFORM_TARGET.test(trimmed) || SOCIAL_TARGET.test(trimmed.slice(action.index)))) return true;
   return PLATFORM_ACTION_REQUEST.test(trimmed);
 }
 
@@ -362,8 +373,7 @@ function isPlatformBrowserAction(request: string): boolean {
  */
 export function requiresInitialBrowserState(task: string, browserUrl: string, mode: InteractionMode = "act"): boolean {
   if (mode === "chat") return false;
-  const marker = "User request:", index = task.lastIndexOf(marker);
-  const request = (index >= 0 ? task.slice(index + marker.length) : task).trim();
+  const request = currentBrowserRequest(task);
   if (/^\$\s*[^\n]+$/.test(request) || extractArithmeticExpression(request) !== null) return false;
   if (/youtube\.com|youtu\.be|\byoutube\b/i.test(request) && !/\b(?:open|watch|upload|post|publish)\b/i.test(request)) return false;
   const pageReference = /\b(?:this|current|that|the open)\b[^.!?\n]{0,65}\b(?:page|screen|tab|editor|form|module|account|preview)\b|\bon screen\b|\/admin\b/i.test(request);
@@ -394,6 +404,12 @@ export function browserWorkRequested(task: string, browserUrl = "about:blank", m
   if (mode === "chat") return false;
   const request = currentBrowserRequest(task);
   if (BROWSER_OPT_OUT.test(request)) return false;
+  // Resolve elliptical follow-ups from the last substantive user turn, never a model suggestion.
+  if (/^(?:please\s+)?(?:engage with|like|follow|reply to|comment on)\s+(?:them|those|these|(?:\d+|one|two|three|four|five) more)(?: now)?[.!? ]*$/i.test(request)) {
+    const prior = history.filter(turn => turn.role === "user").map(turn => currentBrowserRequest(turn.text))
+      .reverse().find(text => text !== request && !BROWSER_CONTINUATION.test(text));
+    return !!prior && !BROWSER_OPT_OUT.test(prior) && (PLATFORM_TARGET.test(prior) || SOCIAL_TARGET.test(prior));
+  }
   if (BROWSER_CONTINUATION.test(request) || /^namespace should be\b/i.test(request)) {
     // Only prior user requests establish page-work scope. Agent replies and old tabs do not.
     const users = history.filter(turn => turn.role === "user");
@@ -618,6 +634,9 @@ export class AgentOrchestrator {
   }
 
   private async reviewCompletion(summary: string, state: PageState | null): Promise<string | null> {
+    if (BROWSER_OFFER.test(summary) && this.toolsForModel.some(tool => tool.type === "function" && BROWSER_TOOL_NAMES.has(tool.function.name))) {
+      return "Browser tools are already available. Inspect the intended page directly, respect action approvals, and report any observed blocker instead of asking for browser activation.";
+    }
     if (!summary.trim()) return "Provide the actual result or the specific blocker.";
     if (this.interactionMode !== "chat" && this.browser.isStarted && isAbsenceClaim(summary)) {
       this.forceVisionOnce = true;
@@ -680,8 +699,8 @@ export class AgentOrchestrator {
       "SEO MEASUREMENT: Distinguish a provider's public search results from Google rank and Search Console average position. For a site/query ranking task, inspect the actual target page and available search evidence. If private report access is needed, attempt the requested browser when enabled and verify the actual account/property. When it is unavailable, still audit accessible page evidence and deliver prioritized, specific actions supported by it. Do not invent rank, traffic, index status or permission to publish changes.",
       "MULTI-STEP EXECUTION: Work autonomously like a disciplined engineering/research agent until the deliverable is verified or you hit a real blocker. Batch independent read/search/inspect tool calls in one turn to minimize round-trips and tokens. Never stop after one read with a raw payload. If a tool or selector fails, diagnose the cause and switch tactics instead of repeating the same call. Verify actual results (tests, rendered UI, live page state, or saved files) before reporting completion.",
       browserTools
-        ? "BROWSER ACCESS: Browser tools are available on demand. Use web_search and fetch_url for public facts, and use the browser whenever the task needs a signed-in page, live visual inspection, or interactive actions (posting, engaging, commenting, clicking, uploading, forms). Never open Google/Bing/DuckDuckGo in the browser or type searches into Chrome."
-        : "BROWSER ACCESS: Chrome is not enabled for this request. Use web_search for public facts and fetch_url to read specific pages. If the task truly needs a signed-in page or an interactive action, deliver everything you can first, then end with one line: Reply **use the browser** to let me open it.",
+        ? "BROWSER ACCESS: Browser tools are available on demand. Use them directly when needed. Never ask for a browser activation phrase, even if an earlier reply did. Verify the intended account and target. Browser access alone grants no outward actions. Use web_search and fetch_url for public facts, and use the browser whenever the task needs a signed-in page, live visual inspection, or interactive actions (posting, engaging, commenting, clicking, uploading, forms). Never open Google/Bing/DuckDuckGo in the browser or type searches into Chrome."
+        : "BROWSER ACCESS: Chrome is not enabled for this request. Use web_search for public facts and fetch_url to read specific pages. Complete independent work and report the specific missing capability if blocked. Do not request a browser activation phrase or suggest repeating the request.",
       designMode(this.task) ? designContract(designMode(this.task)!) : "",
       browserTools && isVisualReferenceTask(this.task) && designMode(this.task)!=="clone" ? "VISUAL REFERENCE DESIGN: Inspect the supplied source in the connected browser with screenshots. A profile URL is sufficient: pick one accessible post, open its permalink, inspect its image/carousel at legible size and read the caption. Record its exact URL and observed palette, typography, spacing and composition. Search snippets/profile bios cannot establish the post design. Build an original responsive HTML website with create_document, then inspect its rendered preview and verify the saved artifact. If the site really blocks access, report the observed login/private-account/challenge; never invent reference details. Try the visible post links and current signed-in browser before asking the user for a direct link or screenshot. Once the source is inspected, the artifact saved, and its rendered layout, readability, navigation and attribution checked, finish with the file and source link. Repeat checks only after a repair or contradictory evidence; do not keep revisiting a verified source. Do not post, follow, like or message while inspecting." : "",
       browserTools ? "BROWSER TABS: Inspect the observed open tabs or call list_tabs only if the target site is not already on the active page. Reuse a relevant tab with switch_tab; navigate({url}) reuses the active tab; use newTab:true only when the current page must be preserved. Verify the resulting URL before reporting. For file uploads, never click a file-picker button with click_mark—call upload_file directly. Avoid redundant wait or update_plan calls between wizard/modal steps (e.g., Create -> upload_file -> Next -> Next -> type_mark -> Share)." : "",

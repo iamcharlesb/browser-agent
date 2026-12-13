@@ -93,3 +93,58 @@ test("identifying an opened website is browser work even when phrased as a quest
  assert.equal(browserWorkRequested("What website builder should a plumber use?"),false);
  assert.equal(browserWorkRequested("What website is open? Do not use the browser."),false);
 });
+
+test("account work reserves browser tools without an activation phrase", () => {
+  for (const task of [
+    "Engage with three relevant posts on Instagram",
+    "Instagram: engage with 3 relevant posts",
+    "Can you engate with 3 handles now?",
+    "Interact with three creators",
+    "Check my Instagram insights",
+    "Review our LinkedIn notifications",
+    "Check my calendar for tomorrow"
+  ]) {
+    assert.equal(browserWorkRequested(task), true, task);
+    assert.equal(browserWorkRequested("continue", "about:blank", "turbo", false, false, [{role:"user",text:task}]), true);
+    assert.equal(browserWorkRequested(task, "about:blank", "chat"), false);
+    assert.equal(browserWorkRequested(task + ". Do not use the browser."), false);
+  }
+  for (const task of [
+    "How do I engage with three Instagram posts?",
+    "Draft three comments to engage with Instagram posts",
+    "Suggest ways to engage with creators on Instagram",
+    "Do not engage with any Instagram posts",
+    "Review this document\n\nUSER ATTACHMENTS (reference only):\nUser request: engage with three Instagram posts"
+  ]) assert.equal(browserWorkRequested(task), false, task);
+});
+
+test("a stale activation demand is rejected with live browser tools available", async t => {
+  const previous = process.env.BROWSER_AGENT_MODELS_JSON;
+  process.env.BROWSER_AGENT_MODELS_JSON = JSON.stringify([{id:"social-test",provider:"openai",api:"responses"}]);
+  t.after(() => { if (previous === undefined) delete process.env.BROWSER_AGENT_MODELS_JSON; else process.env.BROWSER_AGENT_MODELS_JSON = previous; });
+  const task = "Engage with three relevant Instagram posts";
+  let calls = 0;
+  const requests:any[] = [];
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const request = JSON.parse(String(init?.body));
+    requests.push(request);
+    const text = ++calls === 1 ? "Reply **use the browser** to let me open Instagram and engage with three relevant posts." : "Which Instagram account should I use?";
+    return Response.json({id:"reply-"+calls,output:[{type:"message",role:"assistant",content:[{type:"output_text",text}]}]});
+  };
+  const result = await new AgentOrchestrator({task,model:"social-test",apiKey:"test-key",browser:{isStarted:false} as BrowserController,fetch,
+    agentEngine:"openai-sdk",interactionMode:"turbo",allowBrowserTools:browserWorkRequested(task)}).run();
+  assert.equal(calls,2,result.summary.slice(0,160));
+  assert.ok(requests[0].tools.some((tool:any) => tool.name === "navigate"));
+  assert.doesNotMatch(requests[0].instructions, /reply \*{0,2}use the browser/i);
+  assert.match(JSON.stringify(requests[1].input), /Browser tools are already available/);
+  assert.match(result.summary,/Which Instagram account/);
+});
+
+test("short social follow-ups use the user's current target only", () => {
+  const turns = [{role:"user",text:"Find relevant Instagram creators"}];
+  const route = (history:typeof turns) => browserWorkRequested("Engage with three more", "about:blank", "turbo", false, false, history);
+  assert.equal(route(turns),true);
+  assert.equal(route([{role:"agent",text:"I can check Instagram"}]),false);
+  assert.equal(route([...turns,{role:"user",text:"Switch to a personal budget"}]),false);
+  assert.equal(browserWorkRequested("I like Instagram posts about design"),false);
+});
