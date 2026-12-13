@@ -114,6 +114,18 @@ test('Pilo ownership, closed huddle members, drafts and reopening remain isolate
         return header && panel.width > window.innerWidth * 0.55 && Math.abs(header.left-panel.left)<1;
       }, undefined, {timeout:3000});
     }
+    for (const collapsed of [true, false]) {
+      await page.evaluate(value => document.querySelector("#app")!.classList.toggle("sidebar-collapsed", value), collapsed);
+      const actions = page.locator("#sidebar-actions button");
+      assert.equal(await actions.count(), 4);
+      await page.waitForFunction(() => Array.from(document.querySelectorAll("#sidebar-actions button")).every(button => {
+        const rect = button.getBoundingClientRect();
+        const sidebar = document.querySelector("#sidebar")!.getBoundingClientRect();
+        return rect.width >= 28 && rect.left >= sidebar.left && rect.right <= sidebar.right && rect.bottom <= innerHeight;
+      }), undefined, {timeout:3000});
+      assert.equal(await page.locator("#profile-name").isVisible(), !collapsed);
+    }
+    assert.equal(await page.locator("#topbar #toggle-terminal-btn, #topbar #toggle-browser-btn").count(), 2);
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('openBotsDeletedIds')||'[]').includes('founder')),false);
   }finally{await browser.close()}
 });

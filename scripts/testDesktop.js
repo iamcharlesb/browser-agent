@@ -216,7 +216,7 @@ async function freePort() {
     state = await ui.evaluate(() => window.openBotsDesktop.getBrowserState());
     assert.equal(state.tabs.length, 3);
     await ui.reload();
-    await ui.waitForFunction(() => window.openBotsDesktop && document.querySelector('#header-new-btn'));
+    await ui.waitForFunction(() => window.openBotsDesktop && document.querySelector('#sidebar-plus'));
     await ui.waitForTimeout(400);
     console.log('Checking chat owner.');
     // A delayed result must stay with its requesting bot after the user switches chats.
@@ -228,7 +228,7 @@ async function freePort() {
       await route.fulfill({contentType:'text/event-stream', body:'id: 999\ndata: ' + JSON.stringify({type:'terminal',runId:'desktop-smoke-run',success:true,summary:'Writer draft result stays here.',terminationReason:'direct_reply'}) + '\n\n'});
     });
     const createBot = async name => {
-      await ui.locator('#header-new-btn').click();
+      await ui.locator('#sidebar-plus').click();
       await ui.locator('#create-bot-modal').waitFor({state:'visible'});
       await ui.locator('#bot-name-input').fill(name);
       await ui.locator('#create-bot-submit-btn').click();

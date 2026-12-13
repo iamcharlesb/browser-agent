@@ -72,7 +72,6 @@ button { color: inherit; }
 }
 #app.sidebar-collapsed .brand-name,
 #app.sidebar-collapsed #sidebar-search-toggle,
-#app.sidebar-collapsed #sidebar-plus,
 #app.sidebar-collapsed #sidebar-search-wrap,
 #app.sidebar-collapsed .agent-copy,
 #app.sidebar-collapsed .sidebar-section-label,
@@ -5430,7 +5429,7 @@ body {
 #sidebar .agent-delete, #sidebar .catalog-remove { opacity:1; flex:0 0 24px; width:24px; height:24px; padding:3px; border:0; border-radius:5px; color:var(--muted); background:transparent; cursor:pointer; }
 #sidebar .catalog-remove:hover, #sidebar .agent-delete:hover { color:var(--red); background:#fee2e2; }
 #sidebar .army-bot-item-copy { flex:1; min-width:0; }
-#app.browser-focus #topbar .topbar-left, #app.browser-focus #topbar .topbar-segmented, #app.browser-focus #header-new-btn { display:none; }
+#app.browser-focus #topbar .topbar-left, #app.browser-focus #topbar .topbar-segmented { display:none; }
 #topbar #workspace-pane-bar { display:flex; flex:1 1 auto; min-width:0; height:42px; min-height:42px; padding:0 8px; border:0; border-left:1px solid #eceef2; margin-left:10px; background:transparent; -webkit-app-region:no-drag; }
 #app.browser-focus #topbar #workspace-pane-bar { border-left:0; margin-left:0; }
 #app.browser-focus #topbar .pane-tab span { display:inline; }
@@ -5507,6 +5506,25 @@ body {
 .run-plan .completed { color:#13804b; }
 .run-plan .in_progress { color:#215eba; }
 .run-plan .blocked { color:#a4430c; }
+/* Pinned shortcuts stay available while conversations scroll. */
+#sidebar-actions {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:3px;
+  width:100%; padding:7px 0 2px; border-top:1px solid var(--codex-border);
+}
+#sidebar #sidebar-actions button {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px;
+  width:32px; min-width:0; height:32px; flex:0 0 32px; padding:0;
+  background:transparent; border:0; border-radius:7px; color:var(--codex-muted); cursor:pointer;
+}
+#sidebar-actions button svg { flex:none; width:16px; height:16px; }
+#sidebar #sidebar-actions button:hover { background:var(--codex-pill-hover); color:var(--codex-ink); }
+#sidebar #sidebar-actions button:focus-visible { outline:2px solid var(--blue); }
+#sidebar #sidebar-actions #browser-profiles-btn { flex:1 1 auto; width:auto; justify-content:flex-start; padding:0 6px; font-size:12px; }
+#sidebar-actions .profiles-label, .sidebar-collapsed #profile-name { display:none; }
+#profile-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#app.sidebar-collapsed #sidebar-actions { flex-direction:column; gap:1px; }
+#app.sidebar-collapsed #sidebar-actions #browser-profiles-btn { flex:none; justify-content:center; width:32px; }
+#app #sidebar-actions + .connect-apps { border:0; padding-top:2px; }
 /* Keep the active tabs over the surface they control. */
 @media (min-width: 1025px) {
   #app:not(.browser-focus) #topbar:has(> #workspace-pane-bar) {
@@ -5525,9 +5543,6 @@ body {
   #app:not(.browser-focus) #topbar #workspace-pane-bar {
     margin:0; height:100%; min-width:240px; border-color:#e4e4e7; padding:0 6px;
   }
-  #topbar:has(> #workspace-pane-bar) .profiles-label { display:none; }
-  #profile-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  #topbar #browser-profiles-btn { font-size:12px; }
   #topbar:has(> #workspace-pane-bar) #chat-subject:not(:empty) {
     display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     font-size:13px; color:#60616a; border-left:1px solid #dddde1; padding-left:9px;
@@ -5559,9 +5574,6 @@ body {
         <svg class="brand-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div class="sidebar-tools">
-        <button class="icon-button" id="sidebar-plus" aria-label="New bot" title="Create new bot">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
     <button type="button" id="new-agent-button" class="icon-button active" title="New chat" aria-label="New chat">
       <span class="agent-avatar small"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
       <span class="agent-copy"><span class="agent-name">New chat</span><span class="agent-subtitle">Start a new conversation</span></span>
@@ -5664,6 +5676,18 @@ body {
       </section>
     </div>
 
+    <nav id="sidebar-actions" aria-label="Workspace shortcuts">
+        <button class="icon-button" id="sidebar-plus" aria-label="New bot" title="Create new bot">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button id="browser-profiles-btn" class="header-pill-btn" title="Switch local browser profiles or sign in" aria-label="Browser profiles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M6 6.5h1M9 6.5h1"/></svg><span class="profiles-label">Profiles: </span><span id="profile-name">Default</span></button>
+        <button id="header-schedule-btn" class="header-pill-btn" title="Scheduled Tasks" aria-label="Scheduled Tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        </button>
+        <button id="header-settings-btn" class="header-pill-btn" title="Settings & Local Models (⌘K for Command Palette)" aria-label="Model & Local Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+    </nav>
     <div class="connect-apps">
       <button type="button" id="profile-avatar-btn" class="profile-avatar gmail" title="Session Mode: Gmail Persistent (click to switch between Gmail & Guest)" aria-label="Account & Session Mode">G</button>
       <button id="connect-apps-btn" class="connect-pill" title="Account & Connect Apps" aria-label="Account & Connect Apps">
@@ -5702,16 +5726,6 @@ body {
       <div class="topbar-right">
         <button id="stop-run-btn" class="header-pill-btn danger" hidden title="Stop current bot run" aria-label="Stop current bot run">
           <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-        </button>
-        <button id="header-new-btn" class="header-pill-btn" title="Create New Bot" aria-label="Create New Bot">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
-        <button id="browser-profiles-btn" class="header-pill-btn" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Switch local browser profiles or sign in" aria-label="Browser profiles"><span class="profiles-label">Profiles: </span><span id="profile-name">Default</span></button>
-        <button id="header-schedule-btn" class="header-pill-btn" title="Scheduled Tasks" aria-label="Scheduled Tasks">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-        </button>
-        <button id="header-settings-btn" class="header-pill-btn" title="Settings & Local Models (⌘K for Command Palette)" aria-label="Model & Local Settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
         <div class="topbar-segmented" role="group" aria-label="Workspace panels">
           <button id="toggle-terminal-btn" class="header-pill-btn" title="Local Terminal (⌘J)" aria-label="Toggle Local Terminal">
@@ -12919,7 +12933,9 @@ body {
     browserProfileSelect.innerHTML = data.profiles.map(function(profile) { return '<option value="' + esc(profile.id) + '">' + esc(profile.name) + '</option>'; }).join('');
     browserProfileSelect.value = data.activeId;
     var active = data.profiles.find(function(profile) { return profile.id === data.activeId; });
-    document.getElementById("profile-name").textContent = active ? active.name : "Default";
+    var name = active ? active.name : "Default";
+    document.getElementById("profile-name").textContent = name;
+    document.getElementById("browser-profiles-btn").title = "Switch browser profile (" + name + ")";
   }
   function loadBrowserProfiles() { return fetch("/api/browser/profiles").then(readResponse).then(renderBrowserProfiles); }
   function switchBrowserProfile(id) {
@@ -13432,9 +13448,6 @@ body {
   });
   document.getElementById("catalog-create-bot").onclick = function() { openCreateBotModal(); };
   document.getElementById("sidebar-plus").onclick = function() {
-    openCreateBotModal();
-  };
-  document.getElementById("header-new-btn").onclick = function() {
     openCreateBotModal();
   };
   document.getElementById("welcome-create-bot-btn").onclick = function() {
