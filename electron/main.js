@@ -3,7 +3,7 @@
  * Default browsing surface: docked WebContentsView (in-app), driven via Electron CDP.
  * Optional escape hatch: external Connected Chrome on port 9222 (handled by the agent server).
  */
-const { app, BrowserWindow, WebContentsView, session, shell, Menu, ipcMain, nativeImage, desktopCapturer, clipboard } = require("electron");
+const { app, BrowserWindow, WebContentsView, session, shell, Menu, ipcMain, nativeImage, desktopCapturer, clipboard, Tray } = require("electron");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
 const net = require("node:net");
@@ -11,11 +11,15 @@ const path = require("node:path");
 const { BrowserWorkspace, startBrowserBroker } = require("./browserWorkspace");
 const { getExternalGoogleSignInAppUrl, buildDesktopGoogleSignInUrl } = require("./googleSignIn");
 
+const { createDesktopLifecycle } = require("./desktopLifecycle");
+
 const PROJECT_ROOT = path.join(__dirname, "..");
 // Product naming must not move the existing browser sessions or desktop state.
 const existingUserDataPath = app.getPath("userData");
 app.setName("Pilo");
 app.setPath("userData", existingUserDataPath);
+const ownsInstance = app.requestSingleInstanceLock();
+if (!ownsInstance) app.quit();
 // Defaults to the dev output (dist/). `yarn desktop:built` points this at build/ so the desktop
 // shell can run the production copy instead.
 const SERVER_ENTRY = path.resolve(
@@ -27,7 +31,7 @@ const SERVER_ENTRY = path.resolve(
 const ELECTRON_CDP_PORT = Number(process.env.OPEN_BOTS_ELECTRON_CDP_PORT) || 9333;
 
 // Must be set before app ready so Playwright can connectOverCDP to this process.
-app.commandLine.appendSwitch("remote-debugging-port", String(ELECTRON_CDP_PORT));
+if (ownsInstance) app.commandLine.appendSwitch("remote-debugging-port", String(ELECTRON_CDP_PORT));
 
 let mainWindow = null;
 let popoutWindow = null;
@@ -35,6 +39,10 @@ let browserWorkspace = null;
 let browserBroker = null;
 let serverProcess = null;
 let serverPort = null;
+let tray = null;
+let startInBackground = process.argv.includes("--background");
+const lifecycle = createDesktopLifecycle({ app, getMainWindow: () => mainWindow,
+  getPopoutWindow: () => popoutWindow, createWindow: () => { if (serverPort) createWindow(serverPort); } });
 const downloadHookedSessions = new WeakSet();
 const allowedDownloadPaths = new Set();
 
@@ -326,19 +334,28 @@ function createWindow(port) {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   });
 
   mainWindow.once("ready-to-show", () => {
-    mainWindow.maximize();
-    mainWindow.show();
+    if (!startInBackground) { mainWindow.maximize(); mainWindow.show(); }
+    startInBackground = false;
   });
   mainWindow.loadURL(`http://127.0.0.1:${port}/`);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const externalGoogleSignInUrl = getExternalGoogleSignInAppUrl(url, `http://127.0.0.1:${port}`);
-    shell.openExternal(externalGoogleSignInUrl || url);
+    const candidate = externalGoogleSignInUrl || url;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        shell.openExternal(parsed.toString());
+      }
+    } catch {
+      // Ignore malformed or unsupported external URLs.
+    }
     return { action: "deny" };
   });
 
@@ -349,14 +366,18 @@ function createWindow(port) {
     if (browserWorkspace) { browserWorkspace.visible = false; browserWorkspace.layout(); }
   });
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (new URL(url).origin !== `http://127.0.0.1:${port}`) event.preventDefault();
+    try {
+      if (new URL(url).origin !== `http://127.0.0.1:${port}`) event.preventDefault();
+    } catch {
+      event.preventDefault();
+    }
   });
 
   mainWindow.on("resize", () => {
     browserWorkspace?.layout();
   });
 
-  mainWindow.on("close", () => browserWorkspace?.dispose());
+  mainWindow.on("close", lifecycle.close);
   mainWindow.on("closed", () => { mainWindow = null; });
 }
 
@@ -383,7 +404,7 @@ function buildMenu() {
       : []),
     {
       label: "File",
-      submenu: [isMac ? { role: "close" } : { role: "quit" }]
+      submenu: [{ label: "Run in Background", accelerator: "CommandOrControl+Shift+B", click: lifecycle.background }, { role: "close" }, ...(!isMac ? [{ role: "quit" }] : [])]
     },
     {
       label: "Edit",
@@ -450,12 +471,31 @@ ipcMain.handle("auth:google-sign-in", async (event, handoff) => {
   await shell.openExternal(url);
 });
 
+ipcMain.handle("workspace:background", event => {
+  if (!isWorkspaceSender(event)) throw new Error("Untrusted workspace sender.");
+  lifecycle.background();
+});
+
+function buildTray() {
+  const icon = nativeImage.createFromPath(path.join(PROJECT_ROOT, "static", "pilo-icon.png")).resize({ width: 18, height: 18 });
+  tray = new Tray(icon);
+  tray.setToolTip("Pilo — running in background. Reopen to review progress or approvals.");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Open Pilo", click: showPilo },
+    { label: "Run in Background", click: lifecycle.background },
+    { type: "separator" },
+    { label: "Quit Pilo", click: () => app.quit() }
+  ]));
+  tray.on("double-click", showPilo);
+}
+
 async function boot() {
   if (process.platform === "darwin" && app.dock) {
-    const icon = nativeImage.createFromPath(path.join(PROJECT_ROOT, "static", "pilo-dock-icon.png"));
+    const icon = nativeImage.createFromPath(path.join(PROJECT_ROOT, "static", "pilo-dock-icon-v4.png"));
     if (!icon.isEmpty()) app.dock.setIcon(icon);
   }
   buildMenu();
+  buildTray();
   // Attach to an already-running server (e.g. `npm run dev` on 8765) without spawning dist/.
   const attachExisting = process.env.BROWSER_AGENT_ATTACH_EXISTING === "1";
   serverPort = await resolveServerPort(attachExisting);
@@ -468,7 +508,18 @@ async function boot() {
   createWindow(serverPort);
 }
 
-app.whenReady().then(boot).catch((err) => {
+let foregroundRequest = null;
+function showPilo() {
+  if (!serverPort || foregroundRequest) return;
+  if (!serverProcess && process.env.BROWSER_AGENT_ATTACH_EXISTING !== "1") {
+    startServer(serverPort);
+    foregroundRequest = waitForServer(serverPort).then(() => lifecycle.foreground())
+      .catch(error => console.error(`[desktop] Could not reopen Pilo: ${error.message}`))
+      .finally(() => { foregroundRequest = null; });
+  } else lifecycle.foreground();
+}
+app.on("second-instance", showPilo);
+app.whenReady().then(() => ownsInstance ? boot() : undefined).catch((err) => {
   console.error(err);
   app.quit();
 });
@@ -479,31 +530,11 @@ app.on("before-quit", () => {
   stopServer();
   browserWorkspace?.dispose();
   browserBroker?.server.close();
+  tray?.destroy();
 });
 
 app.on("window-all-closed", () => {
-  // On macOS closing the last window does NOT quit the app - the dock icon reopens it through
-  // "activate" below. Stopping the server here therefore left that reopened window pointing at a
-  // port with nothing listening on it. `before-quit` is what actually shuts the server down.
-  if (process.platform === "darwin") return;
-  stopServer();
-  app.quit();
+  // The tray keeps background operation available on every desktop platform.
 });
 
-app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length !== 0 || !serverPort) return;
-  // If the server died while the app sat in the dock, bring it back first - otherwise the reopened
-  // window loads a dead port and looks like the app is broken.
-  const attachExisting = process.env.BROWSER_AGENT_ATTACH_EXISTING === "1";
-  if (!serverProcess && !attachExisting) {
-    startServer(serverPort);
-    waitForServer(serverPort)
-      .then(() => createWindow(serverPort))
-      .catch((err) => {
-        console.error(`[server] could not be restarted: ${err.message}`);
-        createWindow(serverPort);
-      });
-    return;
-  }
-  createWindow(serverPort);
-});
+app.on("activate", showPilo);

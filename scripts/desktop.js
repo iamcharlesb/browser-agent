@@ -6,7 +6,7 @@ const { desktopExecutable } = require("./desktopExecutable");
  *   yarn desktop:built     compile into build/, then open Electron on it
  *   yarn desktop:attach    skip the build and attach to a server that is already running
  *
- * Dev desktop (`yarn desktop` / `desktop:dev`) uses dist/ + watch on port 8765 — see desktopDev.js.
+ * Dev desktop (`yarn desktop:dev`) uses dist/ + watch on port 8765 — see desktopDev.js.
  * This script is the production path only.
  */
 
@@ -64,7 +64,7 @@ if (attach) {
 }
 
 // Launch the binary directly: Electron's CLI reports normal Ctrl+C as a failure.
-const child = spawn(desktopExecutable(), ["."], { cwd: projectRoot, stdio: "inherit", env });
+const child = spawn(desktopExecutable(), [".", ...(process.argv.includes("--background") ? ["--background"] : [])], { cwd: projectRoot, stdio: "inherit", env });
 let shuttingDown = false;
 child.on("error", (error) => {
   console.error(`[desktop] Could not start Electron: ${error.message}`);

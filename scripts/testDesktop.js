@@ -34,15 +34,16 @@ async function freePort() {
   const url = 'http://127.0.0.1:' + fixture.address().port;
   let app;
   let cdp;
+  let ui;
   try {
     const env = {...process.env, BROWSER_AGENT_ENV_FILE:userData + '/empty.env', BROWSER_AGENT_DATA_DIR:userData + '/operator-data', BROWSER_AGENT_UI_PORT:String(uiPort), OPEN_BOTS_ELECTRON_CDP_PORT:String(cdpPort), BROWSER_AGENT_LEARN_MODE:'0', BROWSER_AGENT_MANAGED_CHROME:'0', BROWSER_AGENT_SERVER_ENTRY:userData + '/runtime/dist/server.js', BROWSER_AGENT_LIVE_RELOAD:'1'};
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.BROWSER_AGENT_ATTACH_EXISTING;
-    app = await _electron.launch({ executablePath: require(path.join(projectRoot, 'node_modules/electron')), args: [harness], cwd: projectRoot, env, timeout:30000 });
+    app = await _electron.launch({ executablePath: require(path.join(projectRoot, 'node_modules/electron')), args: [harness, ...(process.argv.includes("--background-start") ? ["--background"] : [])], cwd: projectRoot, env, timeout:30000 });
     app.process().stderr.on('data', chunk => { if (String(chunk).includes('Error')) process.stderr.write(chunk); });
     console.log("Electron launched.");
     await app.firstWindow();
-    let ui;
+
     for (let attempt = 0; attempt < 100; attempt++) {
       ui = app.context().pages().find(page => page.url().startsWith(origin));
       if (ui) break;
@@ -56,8 +57,45 @@ async function freePort() {
     ui.setDefaultTimeout(15000);
     ui.setDefaultNavigationTimeout(15000);
     await ui.waitForTimeout(600);
+    if (process.argv.includes('--background-start')) {
+      assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().some(win => win.isVisible())), false, 'Background startup does not show a window');
+      await app.evaluate(({app}) => app.emit('activate'));
+      assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().some(win => win.isVisible())), true);
+    }
+    if (process.argv.includes('--local-sign-in-only')) {
+      console.log('Checking local sign-in without Google.');
+      await ui.locator('#connect-apps-btn').click();
+      await ui.locator('#local-signin-button').click();
+      await ui.waitForFunction(() => document.querySelector('#google-signin-session-email').textContent === 'Signed in locally');
+      const localState = await ui.evaluate(async () => {
+        const response = await fetch('/api/user/data');
+        return {status:response.status, data:await response.json()};
+      });
+      assert.equal(localState.status, 200);
+      assert.equal(localState.data.user.provider, 'local');
+      assert.equal(localState.data.backend, 'local');
+      await ui.evaluate(async () => {
+        const response = await fetch('/api/user/data', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({settings:{theme:'dark'}}) });
+        if (!response.ok) throw new Error('Local settings were not saved');
+      });
+      await ui.reload();
+      await ui.waitForFunction(() => document.querySelector('#google-signin-session-email').textContent === 'Signed in locally');
+      assert.equal(await ui.evaluate(async () => (await (await fetch('/api/user/data')).json()).settings.theme), 'dark');
+      await ui.locator('#profile-avatar-btn').click();
+      await ui.locator('#google-signout-button').click();
+      await ui.waitForFunction(() => document.querySelector('#google-signin-session').hidden);
+      assert.equal(await ui.evaluate(async () => (await fetch('/api/user/data')).status), 401);
+      await ui.locator('[data-close-modal="connect-modal"]').click();
+      console.log('Local sign-in, reload, persistence and sign-out passed.');
+      assert.deepEqual(errors, []);
+      return;
+    }
+    const initialStatus = await (await ui.request.get(origin + '/api/status')).json();
+    assert.equal(initialStatus.browserConnection.available, true, 'Native browser is available before agent attachment');
+    assert.equal(initialStatus.hasBrowserSession, false);
+    assert.equal(initialStatus.tabs.length, 1);
     await ui.locator('#toggle-browser-btn').click();
-    await ui.locator('#browser-expand-btn').click();
+    await ui.locator('#pane-expand-btn').click();
     await ui.waitForFunction(() => {
       const panel = document.querySelector('#browser-panel').getBoundingClientRect();
       return document.querySelector('#app').classList.contains('browser-focus') && panel.width >= innerWidth - 1;
@@ -66,6 +104,12 @@ async function freePort() {
     assert.equal(await ui.locator('#conversation').isVisible(), false);
     await ui.keyboard.press('Escape');
     await ui.waitForFunction(() => !document.querySelector('#app').classList.contains('browser-focus'));
+    assert.equal(await ui.locator('#pane-expand-btn').getAttribute('aria-pressed'), 'false');
+    await ui.locator('#pane-expand-btn').click();
+    await ui.locator('#pane-collapse-btn').click();
+    assert.equal(await ui.locator('#browser-expand-btn').getAttribute('aria-pressed'), 'false');
+    assert.equal(await ui.locator('#pane-expand-btn').getAttribute('aria-pressed'), 'false');
+    await ui.locator('#toggle-browser-btn').click();
     // Keep a full-width text row and docked composer at different split widths.
     console.log('Checking composer layout.');
     for (const width of ['360px', '38%', '65%']) {
@@ -195,6 +239,11 @@ async function freePort() {
     console.log('Run UI:', await ui.locator('#status').innerText(), errors);
     await ui.waitForFunction(() => document.querySelector('#stop-run-btn') && !document.querySelector('#stop-run-btn').hidden);
     await createBot('Community regression');
+    console.log('Checking background operation.');
+    await ui.evaluate(() => window.openBotsDesktop.runInBackground());
+    assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().startsWith('http://127.0.0.1:'))?.isVisible()), false);
+    assert.equal(await target.locator('#draft').inputValue(), 'keep this unsaved text');
+    assert.equal((await ui.request.get(origin + '/api/status')).status(), 200);
     finishMockRun();
     await ui.waitForFunction(() => {
       const bots = JSON.parse(localStorage.getItem('agentFireworksAgentsV2') || '[]');
@@ -202,10 +251,24 @@ async function freePort() {
       return writer && writer.transcript && writer.transcript.some(message => message.html.includes('Writer draft result stays here.'));
     });
     assert.equal(await ui.locator('#messages').innerText().then(text => text.includes('Writer draft result stays here.')), false);
+    await app.evaluate(({app}) => app.emit('activate'));
+    assert.equal(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().some(win => win.isVisible())), true);
+    // The red close control must hide the existing workspace rather than destroy its tabs.
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().startsWith('http://127.0.0.1:')).close());
+    assert.equal(ui.isClosed(), false);
+    assert.equal(await target.locator('#draft').inputValue(), 'keep this unsaved text');
+    await app.evaluate(({app}) => app.emit('activate'));
     await ui.locator('.agent-row').filter({hasText:'Writer regression'}).click();
     assert.ok((await ui.locator('#messages').innerText()).includes('Writer draft result stays here.'));
     assert.deepEqual(errors, []);
-    console.log('PASS: full-window browser layout and Escape restore, responsive page viewport preserves drafts, native tabs survive reload/restart, agent tab selection, and popup opener.');
+    await ui.screenshot({path:path.join(os.tmpdir(), 'pilo-desktop-verified.png')});
+    console.log('PASS: full-window browser layout and Escape restore, responsive page viewport preserves drafts, native tabs survive reload/restart, agent tab selection, popup opener, background completion, close and reopen.');
+  } catch (error) {
+    if (ui && !ui.isClosed()) {
+      await ui.screenshot({path:path.join(os.tmpdir(), 'pilo-desktop-test-failure.png')}).catch(() => {});
+      console.error('Layout at failure:', await ui.evaluate(() => ({viewport:[innerWidth,innerHeight],app:document.querySelector('#app').className,workspace:document.querySelector('#workspace').className})).catch(() => ({})));
+    }
+    throw error;
   } finally {
     if (cdp) await cdp.close();
     if (app) await app.close();

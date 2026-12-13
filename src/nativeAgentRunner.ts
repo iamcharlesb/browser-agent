@@ -1,3 +1,4 @@
+import type {ReasoningEffort} from "./runtimeConfig";
 import OpenAI from "openai";
 import type { PageState } from "./browserController";
 import { redactSecrets } from "./security";
@@ -36,6 +37,7 @@ export interface RunNativeAgentOptions {
   useResponses: boolean;
   openAIClient?: OpenAI;
   maxSteps: number;
+  reasoningEffort?:ReasoningEffort;
   tools: OpenAI.Chat.Completions.ChatCompletionTool[];
   shouldAbort: () => boolean;
   /** Run-level cancellation; replaces polling shouldAbort when supplied. */
@@ -46,6 +48,8 @@ export interface RunNativeAgentOptions {
   onUsage?: (usage: { promptTokens: number; completionTokens: number; totalTokens: number; cachedTokens: number }) => void;
   checkPrematureFinish?: (text: string) => string | null | Promise<string | null>;
   getLatestObservationImage?: () => string | undefined;
+  getLatestToolImages?: () => string[];
+  getPlanCheckpoint?: () => string;
   getLatestObservationText?: () => string;
 }
 
@@ -72,7 +76,8 @@ export function formatObservationForRunner(state: PageState | null, step: number
     );
   }
   if (state.pageText) {
-    lines.push(`Text:\n${state.pageText}`);
+    const trimmedText = state.pageText.length > 4500 ? `${state.pageText.slice(0, 4500)}\n[page text truncated]` : state.pageText;
+    lines.push(`Text:\n${trimmedText}`);
   }
   if (state.elements.length > 0) {
     const compactEls = state.elements.slice(0, 60).map((el) => {
@@ -119,6 +124,88 @@ function cachedInputTokens(details: unknown): number {
     const value = entry && typeof entry === "object" ? (entry as Record<string, unknown>).cached_tokens : 0;
     return total + (typeof value === "number" ? value : 0);
   }, 0);
+}
+
+const PARALLEL_SAFE_TOOLS = new Set([
+  "web_search",
+  "fetch_url",
+  "reddit_search",
+  "calculate",
+  "knowledge_base",
+  "understand_youtube_video",
+  "code_project",
+  "list_tabs"
+]);
+
+const COMPACT_TOOL_OUTPUT_THRESHOLD = 500;
+const COMPACT_TOOL_OUTPUT_KEEP = 280;
+const VISUAL_EVIDENCE_PREFIX = "Actual visual evidence from the latest tool result.";
+
+/** Compact older verbose tool outputs while preserving the initial prompt and recent turns. */
+function compactStaleResponsesOutputs(items: Array<Record<string, unknown>>, keepRecent = 4): void {
+  const outputIndices: number[] = [];
+  const visualIndices: number[] = [];
+  for (let i = 0; i < items.length; i++) {
+    if (items[i]?.type === "function_call_output") outputIndices.push(i);
+    if (
+      i > 0 &&
+      items[i]?.role === "user" &&
+      Array.isArray(items[i]?.content) &&
+      (items[i].content as Array<Record<string, unknown>>).some((part) => part?.type === "input_image")
+    ) {
+      visualIndices.push(i);
+    }
+  }
+  const compactCount = Math.max(0, outputIndices.length - keepRecent);
+  for (let k = 0; k < compactCount; k++) {
+    const item = items[outputIndices[k]];
+    const text = typeof item.output === "string" ? item.output : "";
+    if (text.length > COMPACT_TOOL_OUTPUT_THRESHOLD && !text.startsWith("[earlier tool output compacted")) {
+      item.output = `[earlier tool output compacted (${text.length} chars)]\n${text.slice(0, COMPACT_TOOL_OUTPUT_KEEP)}…`;
+    }
+  }
+  // Keep only the 2 most recent step screenshots to prevent token explosion on long browser runs.
+  const pruneVisualCount = Math.max(0, visualIndices.length - 2);
+  for (let k = 0; k < pruneVisualCount; k++) {
+    items[visualIndices[k]] = {
+      role: "user",
+      content: "[earlier visual evidence compacted to save context]"
+    };
+  }
+}
+
+function compactStaleChatToolMessages(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], keepRecent = 4): void {
+  const toolIndices: number[] = [];
+  const visualIndices: number[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i]?.role === "tool") toolIndices.push(i);
+    if (
+      i > 1 &&
+      messages[i]?.role === "user" &&
+      Array.isArray(messages[i]?.content) &&
+      (messages[i].content as Array<{ type?: string }>).some((part) => part?.type === "image_url")
+    ) {
+      visualIndices.push(i);
+    }
+  }
+  const compactCount = Math.max(0, toolIndices.length - keepRecent);
+  for (let k = 0; k < compactCount; k++) {
+    const msg = messages[toolIndices[k]];
+    if (msg.role === "tool" && typeof msg.content === "string" && msg.content.length > COMPACT_TOOL_OUTPUT_THRESHOLD && !msg.content.startsWith("[earlier tool output compacted")) {
+      msg.content = `[earlier tool output compacted (${msg.content.length} chars)]\n${msg.content.slice(0, COMPACT_TOOL_OUTPUT_KEEP)}…`;
+    }
+  }
+  const pruneVisualCount = Math.max(0, visualIndices.length - 2);
+  for (let k = 0; k < pruneVisualCount; k++) {
+    messages[visualIndices[k]] = {
+      role: "user",
+      content: "[earlier visual evidence compacted to save context]"
+    };
+  }
+}
+
+function batchSignature(calls: Array<{ name: string; args: unknown }>): string {
+  return calls.map((c) => `${c.name}:${typeof c.args === "string" ? c.args : JSON.stringify(c.args ?? {})}`).join("|");
 }
 
 function toResponsesTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[]): Array<Record<string, unknown>> {
@@ -243,6 +330,7 @@ async function runResponsesLoop(
   getStepsTaken: () => number,
   getCapturedTerminal: () => NativeAgentRunOutcome | null
 ): Promise<NativeAgentRunOutcome> {
+  let lastSentSnapshot = options.getLatestObservationImage?.();
   const buildUserItem = (text: string, withTaskImages: boolean): Record<string, unknown> => {
     const snapshot = options.getLatestObservationImage?.();
     const images: Array<Record<string, unknown>> = [
@@ -263,6 +351,8 @@ async function runResponsesLoop(
   const inputItems: Array<Record<string, unknown>> = [buildUserItem(options.initialUserPrompt, true)];
   let prematureRetries = 0;
   let turns = 0;
+  let lastCallSig = "";
+  let repeatSigCount = 0;
 
   while (true) {
     if (options.shouldAbort() || abortController.signal.aborted) {
@@ -279,12 +369,15 @@ async function runResponsesLoop(
       };
     }
     turns += 1;
+    compactStaleResponsesOutputs(inputItems);
+    const checkpoint = options.getPlanCheckpoint?.();
 
     const response = (await (client as any).responses.create(
       {
         model: options.model,
         instructions: options.systemPrompt,
-        input: inputItems,
+        input: checkpoint ? [...inputItems, {role:"user", content:checkpoint}] : inputItems,
+        ...(options.reasoningEffort?{reasoning:{effort:options.reasoningEffort}}:{}),
         ...(tools.length > 0 ? { tools } : {})
       },
       { signal: abortController.signal }
@@ -328,16 +421,66 @@ async function runResponsesLoop(
 
     const toolCalls = output.filter((item) => item?.type === "function_call");
     if (toolCalls.length > 0) {
-      for (const call of toolCalls) {
-        const callId = String(call.call_id ?? call.id ?? "");
-        const name = String(call.name ?? "");
-        const toolOutput = await executeTool(name, call.arguments);
+      const canRunParallel =
+        toolCalls.length > 1 &&
+        toolCalls.every((call) => PARALLEL_SAFE_TOOLS.has(String(call.name ?? "")));
+      if (canRunParallel) {
+        const results = await Promise.all(
+          toolCalls.map(async (call) => ({
+            callId: String(call.call_id ?? call.id ?? ""),
+            output: await executeTool(String(call.name ?? ""), call.arguments)
+          }))
+        );
         const terminal = getCapturedTerminal();
         if (terminal) return terminal;
+        for (const res of results) {
+          inputItems.push({ type: "function_call_output", call_id: res.callId, output: res.output });
+        }
+      } else {
+        for (const call of toolCalls) {
+          const callId = String(call.call_id ?? call.id ?? "");
+          const name = String(call.name ?? "");
+          const toolOutput = await executeTool(name, call.arguments);
+          const terminal = getCapturedTerminal();
+          if (terminal) return terminal;
+          inputItems.push({
+            type: "function_call_output",
+            call_id: callId,
+            output: toolOutput
+          });
+        }
+      }
+      const sig = batchSignature(toolCalls.map((c) => ({ name: String(c.name ?? ""), args: c.arguments })));
+      repeatSigCount = sig === lastCallSig ? repeatSigCount + 1 : 1;
+      lastCallSig = sig;
+      if (repeatSigCount >= 3) {
         inputItems.push({
-          type: "function_call_output",
-          call_id: callId,
-          output: toolOutput
+          role: "user",
+          content: `[STALL RECOVERY]: You repeated the exact same tool call ${repeatSigCount} times (${toolCalls.map((c) => String(c.name ?? "")).join(", ")}). Stop repeating it—inspect state differently, try an alternative approach, or report the concrete blocker.`
+        });
+        repeatSigCount = 0;
+      }
+      const snapshot = options.getLatestObservationImage?.();
+      const toolVisuals = (options.getLatestToolImages?.() || []).map((image_url) => ({
+        type: "input_image",
+        image_url,
+        detail: "high"
+      }));
+      if (snapshot && snapshot !== lastSentSnapshot) {
+        toolVisuals.push({
+          type: "input_image",
+          image_url: `data:image/jpeg;base64,${snapshot}`,
+          detail: options.snapshotDetail?.() ?? "low"
+        });
+        lastSentSnapshot = snapshot;
+      }
+      if (toolVisuals.length) {
+        inputItems.push({
+          role: "user",
+          content: [
+            { type: "input_text", text: `${VISUAL_EVIDENCE_PREFIX} Inspect it before deciding the next action or claiming completion.` },
+            ...toolVisuals
+          ]
         });
       }
       continue;
@@ -348,9 +491,11 @@ async function runResponsesLoop(
         ? response.output_text.trim()
         : extractResponsesText(output);
 
-    if (finalOutput && options.checkPrematureFinish && prematureRetries < 2) {
+    if (!finalOutput) return { success: false, summary: "The model returned no answer.", stepsTaken: getStepsTaken(), terminationReason: "empty_response" };
+    if (options.checkPrematureFinish) {
       const premature = await options.checkPrematureFinish(finalOutput);
       if (premature) {
+        if (prematureRetries >= 2) return { success: false, summary: "The result could not be verified after two retries.", stepsTaken: getStepsTaken(), terminationReason: "unverified_result" };
         prematureRetries += 1;
         const latestObs = options.getLatestObservationText ? options.getLatestObservationText() : "";
         inputItems.push(buildUserItem(`[PREVIOUS ATTEMPT INCOMPLETE]:\n${premature}\n${latestObs}`, false));
@@ -360,7 +505,7 @@ async function runResponsesLoop(
 
     return {
       success: true,
-      summary: finalOutput || "Task completed.",
+      summary: finalOutput,
       stepsTaken: Math.max(1, getStepsTaken()),
       terminationReason: "direct_reply"
     };
@@ -375,6 +520,7 @@ async function runChatCompletionsLoop(
   getStepsTaken: () => number,
   getCapturedTerminal: () => NativeAgentRunOutcome | null
 ): Promise<NativeAgentRunOutcome> {
+  let lastSentSnapshot = options.getLatestObservationImage?.();
   const buildUserMessage = (text: string, withTaskImages: boolean): OpenAI.Chat.Completions.ChatCompletionMessageParam => {
     const snapshot = options.getLatestObservationImage?.();
     const images: OpenAI.Chat.Completions.ChatCompletionContentPartImage[] = [
@@ -408,6 +554,8 @@ async function runChatCompletionsLoop(
   ];
   let prematureRetries = 0;
   let turns = 0;
+  let lastCallSig = "";
+  let repeatSigCount = 0;
 
   while (true) {
     if (options.shouldAbort() || abortController.signal.aborted) {
@@ -424,11 +572,14 @@ async function runChatCompletionsLoop(
       };
     }
     turns += 1;
+    compactStaleChatToolMessages(messages);
+    const checkpoint = options.getPlanCheckpoint?.();
 
     const completion = await client.chat.completions.create(
       {
         model: options.model,
-        messages,
+        messages: checkpoint ? [...messages, {role:"user" as const, content:checkpoint}] : messages,
+        ...(options.reasoningEffort?{reasoning_effort:options.reasoningEffort as "low"|"medium"|"high"}:{}),
         ...(options.tools.length > 0 ? { tools: options.tools } : {})
       },
       { signal: abortController.signal }
@@ -457,10 +608,10 @@ async function runChatCompletionsLoop(
     const assistantMsg = choice?.message;
     if (!assistantMsg) {
       return {
-        success: true,
-        summary: "Task completed.",
-        stepsTaken: Math.max(1, getStepsTaken()),
-        terminationReason: "direct_reply"
+        success: false,
+        summary: "The model returned no answer.",
+        stepsTaken: getStepsTaken(),
+        terminationReason: "empty_response"
       };
     }
 
@@ -468,24 +619,74 @@ async function runChatCompletionsLoop(
 
     const toolCalls = assistantMsg.tool_calls ?? [];
     if (toolCalls.length > 0) {
-      for (const call of toolCalls) {
-        if (call.type !== "function") continue;
-        const toolOutput = await executeTool(call.function.name, call.function.arguments);
+      const fnCalls = toolCalls.filter((call) => call.type === "function");
+      const canRunParallel =
+        fnCalls.length > 1 &&
+        fnCalls.every((call) => PARALLEL_SAFE_TOOLS.has(call.function.name));
+      if (canRunParallel) {
+        const results = await Promise.all(
+          fnCalls.map(async (call) => ({
+            id: call.id,
+            output: await executeTool(call.function.name, call.function.arguments)
+          }))
+        );
         const terminal = getCapturedTerminal();
         if (terminal) return terminal;
+        for (const res of results) {
+          messages.push({ role: "tool", tool_call_id: res.id, content: res.output });
+        }
+      } else {
+        for (const call of fnCalls) {
+          const toolOutput = await executeTool(call.function.name, call.function.arguments);
+          const terminal = getCapturedTerminal();
+          if (terminal) return terminal;
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: toolOutput
+          });
+        }
+      }
+      const sig = batchSignature(fnCalls.map((c) => ({ name: c.function.name, args: c.function.arguments })));
+      repeatSigCount = sig === lastCallSig ? repeatSigCount + 1 : 1;
+      lastCallSig = sig;
+      if (repeatSigCount >= 3) {
         messages.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: toolOutput
+          role: "user",
+          content: `[STALL RECOVERY]: You repeated the exact same tool call ${repeatSigCount} times (${fnCalls.map((c) => c.function.name).join(", ")}). Stop repeating it—inspect state differently, try an alternative approach, or report the concrete blocker.`
+        });
+        repeatSigCount = 0;
+      }
+      const snapshot = options.getLatestObservationImage?.();
+      const toolVisuals: OpenAI.Chat.Completions.ChatCompletionContentPartImage[] = (options.getLatestToolImages?.() || []).map((url) => ({
+        type: "image_url" as const,
+        image_url: { url, detail: "high" as const }
+      }));
+      if (snapshot && snapshot !== lastSentSnapshot) {
+        toolVisuals.push({
+          type: "image_url" as const,
+          image_url: { url: `data:image/jpeg;base64,${snapshot}`, detail: (options.snapshotDetail?.() ?? "low") as "low" | "high" }
+        });
+        lastSentSnapshot = snapshot;
+      }
+      if (toolVisuals.length) {
+        messages.push({
+          role: "user",
+          content: [
+            { type: "text", text: `${VISUAL_EVIDENCE_PREFIX} Inspect it before deciding the next action or claiming completion.` },
+            ...toolVisuals
+          ]
         });
       }
       continue;
     }
 
     const finalOutput = typeof assistantMsg.content === "string" ? assistantMsg.content.trim() : "";
-    if (finalOutput && options.checkPrematureFinish && prematureRetries < 2) {
+    if (!finalOutput) return { success: false, summary: "The model returned no answer.", stepsTaken: getStepsTaken(), terminationReason: "empty_response" };
+    if (options.checkPrematureFinish) {
       const premature = await options.checkPrematureFinish(finalOutput);
       if (premature) {
+        if (prematureRetries >= 2) return { success: false, summary: "The result could not be verified after two retries.", stepsTaken: getStepsTaken(), terminationReason: "unverified_result" };
         prematureRetries += 1;
         const latestObs = options.getLatestObservationText ? options.getLatestObservationText() : "";
         messages.push(buildUserMessage(`[PREVIOUS ATTEMPT INCOMPLETE]:\n${premature}\n${latestObs}`, false));
@@ -495,7 +696,7 @@ async function runChatCompletionsLoop(
 
     return {
       success: true,
-      summary: finalOutput || "Task completed.",
+      summary: finalOutput,
       stepsTaken: Math.max(1, getStepsTaken()),
       terminationReason: "direct_reply"
     };

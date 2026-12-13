@@ -509,3 +509,26 @@ This is MIT-style in permissions but **not** the OSI MIT License, because of
 the persistent attribution requirement. Earlier Apache-2.0 releases retain
 their original permissions; see [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).
 Third-party components retain their own licenses.
+
+### Desktop icon and local account
+
+On macOS, run `npm run desktop:install` from this directory to place **Pilo.app** on your Desktop. Double-click it to rebuild the production server from this checkout and open Pilo. Quit Pilo before relaunching to pick up changes; opening it while running focuses its existing window. The launcher uses the installed Node executable and this checkout, so keep both in place. Startup failures are recorded in `~/Library/Logs/Pilo/launcher.log`. This uses the latest local source; it does not pull or overwrite Git changes.
+
+In **Account**, choose **Continue locally** to use a device-local account without Google or an internet connection. Bots and settings are stored in `.browser-agent-users/` on this machine, even when MongoDB is configured. Local sign-in is a convenience for the single operator of this machine, not a password-protected account. Its session lasts up to 30 days and is revoked on sign-out. Google sign-in remains available for the configured sync account.
+
+### Background desktop operation
+
+Close the desktop window to keep Pilo's browser tabs and already started work running.
+Reopen from the Dock, the **Pilo → Open Pilo** menu-bar icon, or the desktop shortcut.
+You can also choose **File → Run in Background**, press **Cmd+Shift+B** (Ctrl+Shift+B
+on other platforms), or use **Settings → Run in background**. **Quit Pilo** stops
+the app and server. Background operation requires the computer to stay awake; it
+creates no new task, model call or recurring schedule. Work waiting for approval
+or human verification stays paused until you reopen and respond.
+
+For a hidden initial launch, use `npm run desktop -- --background`. This keeps the
+same desktop browser and saved sessions. It does not install a login service.
+
+Run the 25 targeted regression tests with `npm run test:desktop:regression`.
+The isolated Electron integration suite is `npm run test:desktop`; add
+`-- --background-start` to also verify hidden startup and reopening.

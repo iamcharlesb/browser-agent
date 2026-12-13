@@ -45,7 +45,7 @@ test("the shipped catalog routes Demo Director and renamed saved profiles to dem
   const html = readFileSync(join(root, "static/index.html"), "utf8");
   const presetsSource = html.match(/var LATEST_BOT_PRESETS = (\[[\s\S]*?\n  \]);/);
   assert.ok(presetsSource);
-  const presets = runInNewContext(presetsSource[1]);
+  const presets = runInNewContext(presetsSource[1], { PiloMarketing: require("../static/marketingBot.js") });
   const preset = presets.find((item: { profileId: string }) => item.profileId === "demo-director");
   assert.equal(preset.name, "Demo Director");
   const start = html.indexOf("  function inferredIntent(");
@@ -55,6 +55,11 @@ test("the shipped catalog routes Demo Director and renamed saved profiles to dem
     LATEST_BOT_PRESETS: presets,
     SPECIALIST_NAME_ALIASES: {}
   });
+  const marketing = infer("Marketing", "", "marketing");
+  assert.equal(marketing.kind,"marketing");
+  assert.equal(marketing.needsBrowserOnInit,false);
+  assert.match(marketing.suggestions.join(" "),/SEO|reference post/);
+  assert.match(marketing.task,/inherited assignment/);
   for (const name of ["Demo Director", "My Video Partner"]) {
     const intent = infer(name, "", "demo-director");
     assert.equal(intent.kind, "demo-director");

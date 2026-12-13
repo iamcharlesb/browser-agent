@@ -1265,8 +1265,20 @@ export class BrowserController {
     if (!target) {
       throw new BrowserActionError("navigate requires a non-empty url");
     }
-    if (target === "about:blank" || target.includes("://")) {
+    if (target === "about:blank") {
       return target;
+    }
+    if (target.includes("://")) {
+      let parsed: URL;
+      try {
+        parsed = new URL(target);
+      } catch {
+        throw new BrowserActionError(`Invalid URL "${target.slice(0, 120)}".`);
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new BrowserActionError(`Unsupported URL scheme "${parsed.protocol}". Only http:// and https:// URLs are allowed.`);
+      }
+      return parsed.toString();
     }
     if (target.includes(".") && !target.includes(" ")) {
       return `https://${target}`;
@@ -1499,6 +1511,15 @@ export class BrowserController {
     } catch (err) {
       throw new BrowserActionError(`Failed to scroll ${normalized}: ${(err as Error).message}`);
     }
+  }
+
+  async captureReferenceImage(selector:string):Promise<Buffer> {
+    const page=await this.ensureActivePage();
+    const target=page.locator(selector);
+    const count=await target.count();
+    if(count!==1)throw new BrowserActionError(`Reference selector matches ${count} elements. Choose one exact visible reference, not a profile avatar or surrounding private page.`);
+    await target.waitFor({state:"visible"});
+    return target.screenshot({type:"png",animations:"disabled"});
   }
 
   async keyPress(key: string): Promise<void> {

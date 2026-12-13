@@ -35,6 +35,8 @@ class BrowserWorkspace {
     this.onContextMenu = typeof onContextMenu === "function" ? onContextMenu : null;
     this.onPopoutToggle = typeof onPopoutToggle === "function" ? onPopoutToggle : null;
     this.tabs = [];
+    this.pendingPopups = 0;
+    this.lastSnapshot = { activeTabId: null, profileId: this.profileId, poppedOut: false, tabs: [] };
     this.activeId = null;
     this.window = null;
     this.poppedOut = false;
@@ -59,7 +61,10 @@ class BrowserWorkspace {
   active() { return this.tabs.find(tab => tab.id === this.activeId); }
 
   snapshot() {
-    return {
+    // Chromium's opener is synchronously waiting for createWindow to return.
+    // Looking up any DevTools target during that handoff can deadlock the opener.
+    if (this.pendingPopups) return this.lastSnapshot;
+    return this.lastSnapshot = {
       activeTabId: this.activeId,
       profileId: this.profileId,
       poppedOut: this.poppedOut,
@@ -92,16 +97,21 @@ class BrowserWorkspace {
     return "New Tab";
   }
 
-  changed() { this.onChange(this.snapshot()); }
+  changed() { if (!this.pendingPopups) this.onChange(this.snapshot()); }
 
   newTab(url, popupOptions = null) {
     const target = resolveBrowserUrl(url);
     const id = randomUUID();
-    const view = new this.WebContentsView({ webPreferences: {
+    if (popupOptions) this.pendingPopups++;
+    let view;
+    try { view = new this.WebContentsView({ webPreferences: {
       ...popupOptions?.webPreferences,
       preload: undefined,
-      session: this.session, contextIsolation: true, nodeIntegration: false, sandbox: true
-    } });
+      session: this.session, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false
+    } }); } catch (error) {
+      if (popupOptions) this.pendingPopups--;
+      throw error;
+    }
     // Keep browser identity unmodified. Automation target IDs stay on the private broker.
     const tab = { id, view, favicon: "" };
     this.tabs.push(tab);
@@ -172,7 +182,7 @@ class BrowserWorkspace {
     if (popupOptions) {
       // Return the new webContents before asking Chromium for its DevTools target ID.
       // The opener is waiting synchronously for createWindow to return.
-      setImmediate(() => { if (!view.webContents.isDestroyed()) { this.layout(); this.changed(); } });
+      setImmediate(() => { this.pendingPopups--; if (!view.webContents.isDestroyed()) { this.layout(); this.changed(); } });
     } else {
       this.layout();
       this.changed();

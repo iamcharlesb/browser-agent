@@ -122,11 +122,11 @@ function scheduleUserChangeRetry(): void {
 }
 
 /** Call before loading the initial snapshot so concurrent changes are observed. */
-export function subscribeUserChanges(googleSub: string, listener: () => void): () => void {
+export function subscribeUserChanges(googleSub: string, listener: () => void, localOnly = false): () => void {
   const listeners = userChangeListeners.get(googleSub) ?? new Set<() => void>();
   listeners.add(listener);
   userChangeListeners.set(googleSub, listeners);
-  void ensureUserChangeStream();
+  if (!localOnly) void ensureUserChangeStream();
   return () => {
     listeners.delete(listener);
     if (!listeners.size) userChangeListeners.delete(googleSub);
@@ -254,27 +254,45 @@ async function readLocalUser(repoRoot: string, profile: GoogleUserProfile): Prom
   }
 }
 
+const localUserWriteChains = new Map<string, Promise<void>>();
+
 async function writeLocalUser(repoRoot: string, record: PersistedUserRecord): Promise<void> {
   const dir = usersDir(repoRoot);
-  await mkdir(dir, { recursive: true });
   const target = userFilePath(repoRoot, record.googleSub);
-  const temp = `${target}.${process.pid}.tmp`;
-  await writeFile(temp, JSON.stringify(record, null, 2), "utf8");
+  const previous = localUserWriteChains.get(target) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const unique = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+      const temp = `${target}.${unique}.tmp`;
+      const payload = JSON.stringify(record, null, 2);
+      await writeFile(temp, payload, { encoding: "utf8", mode: 0o600 });
+      try {
+        await rename(temp, target);
+      } catch {
+        await writeFile(target, payload, { encoding: "utf8", mode: 0o600 });
+        await unlink(temp).catch(() => undefined);
+      }
+    });
+  localUserWriteChains.set(target, next);
   try {
-    await rename(temp, target);
-  } catch {
-    await writeFile(target, JSON.stringify(record, null, 2), "utf8");
-    await unlink(temp).catch(() => undefined);
+    await next;
+  } finally {
+    if (localUserWriteChains.get(target) === next) {
+      localUserWriteChains.delete(target);
+    }
   }
 }
 
 /** Upsert Google profile; preserve existing bots/settings. */
 export async function upsertGoogleUser(
   repoRoot: string,
-  profile: GoogleUserProfile
+  profile: GoogleUserProfile,
+  localOnly = false
 ): Promise<{ user: PersistedUserRecord; backend: AuthBackend }> {
   const stamp = nowIso();
-  const db = await connectMongo();
+  const db = localOnly ? null : await connectMongo();
 
   if (db) {
     const col = usersCollection(db);
@@ -316,7 +334,8 @@ export async function upsertGoogleUser(
 export async function getUserByGoogleSub(
   repoRoot: string,
   googleSub: string,
-  hint?: Partial<GoogleUserProfile>
+  hint?: Partial<GoogleUserProfile>,
+  localOnly = false
 ): Promise<{ user: PersistedUserRecord | null; backend: AuthBackend }> {
   const profile: GoogleUserProfile = {
     googleSub,
@@ -324,7 +343,7 @@ export async function getUserByGoogleSub(
     name: hint?.name ?? "Google user",
     picture: hint?.picture ?? null
   };
-  const db = await connectMongo();
+  const db = localOnly ? null : await connectMongo();
   if (db) {
     const doc = await usersCollection(db).findOne({ googleSub });
     return { user: doc ? normalizeRecord(doc, profile) : null, backend: "mongodb" };
@@ -336,7 +355,8 @@ export async function saveUserBotsAndSettings(
   repoRoot: string,
   googleSub: string,
   data: { bots?: BotRosterEntry[]; settings?: UserSettings },
-  profileHint?: Partial<GoogleUserProfile>
+  profileHint?: Partial<GoogleUserProfile>,
+  localOnly = false
 ): Promise<{ user: PersistedUserRecord; backend: AuthBackend }> {
   const stamp = nowIso();
   const hint: GoogleUserProfile = {
@@ -346,7 +366,7 @@ export async function saveUserBotsAndSettings(
     picture: profileHint?.picture ?? null
   };
 
-  const db = await connectMongo();
+  const db = localOnly ? null : await connectMongo();
   if (db) {
     const col = usersCollection(db);
     const existing = await col.findOne({ googleSub });

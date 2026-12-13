@@ -1,24 +1,54 @@
+/** User wording for the browser embedded in Pilo, including common shorthand. */
+export const EXPLICIT_BROWSER_REQUEST = /\b(?:(?:use|open|check|inspect|read|look at|connect to|recognize|see)\s+(?:(?:the|my|your|pilo['’]?s?)\s+)?(?:(?:in[ -]?app|in[ -]?built|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome)|(?:in|with|via)\s+(?:(?:the|my|your)\s+)?(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome))\b/i;
+
+/** Explicit request for Pilo's built-in / embedded browser (never external Chrome). */
+export const IN_APP_BROWSER_REQUEST = /\b(?:(?:in[ -]?app|in[ -]?built|built[ -]?in|embedded|internal|in)\s+browser|pilo['’]?s?\s+(?:(?:in[ -]?app|built[ -]?in|embedded|internal)\s+)?browser)\b/i;
+
+export const BROWSER_OPT_OUT = /\b(?:no\s+(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome)|(?:don['’]t|do not|never)\s+(?:open|use|launch|access|control)\s+(?:(?:the|my|your)\s+)?(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome))\b/i;
+
+export const BROWSER_CONTINUATION = /^(?:yes(?: sir)?|yep|yeah|sure|please|ok(?:ay)?|continue|proceed|go ahead|do it|open it|check it|play it|take over|try again|retry|check again|check now|look now|inspect now|now|can you try again)[.!? ]*$/i;
+
+export function currentBrowserRequest(task: string): string {
+  const marker = "User request:";
+  const request = task.split("\n\nUSER ATTACHMENTS (", 1)[0];
+  const index = request.indexOf(marker);
+  return (index < 0 ? request : request.slice(index + marker.length)).trim();
+}
+
 const confirmation = /^(?:yes(?: sir)?|yep|yeah|sure|okay?|continue|proceed|go ahead|do it|check it|use the browser)[.! ]*$/i;
+const outsidePilo = /^(?:(?:no|i mean|use|check|look|it[’']?s|the one)\s+)*(?:from\s+)?outside\s+(?:of\s+)?pilo[.!? ]*$/i;
 const externalChrome = /\b(?:outside|external|regular|personal|my)\s+(?:google\s+)?chrome\b|\bchrome\s+outside (?:of )?pilo\b/i;
 
 export function requestedBrowserTarget(
   task: string,
   history: readonly { role: string; text: string }[] = []
 ): { external: boolean; profile?: string } | undefined {
-  const request = task.trim();
-  if (/\b(?:no browser|(?:don['’]t|do not|never)\s+(?:open|use|launch)\s+(?:the |my |your )?(?:browser|chrome))\b/i.test(request)) return;
-  const prior = history.filter(turn => turn.role === "user" && turn.text.trim() !== request).slice(-2);
-  const confirmed = confirmation.test(request);
-  const current = confirmed ? prior.at(-1)?.text.trim() ?? "" : request;
+  const request = currentBrowserRequest(task);
+  if (BROWSER_OPT_OUT.test(request)) return;
+  const prior = history.filter(turn => turn.role === "user" && currentBrowserRequest(turn.text) !== request).slice(-2);
+  const confirmed = confirmation.test(request) || BROWSER_CONTINUATION.test(request);
+  if (confirmed) {
+    const users = history.filter(turn => turn.role === "user");
+    for (let i = users.length - 1; i >= 0; i--) {
+      const text = currentBrowserRequest(users[i].text);
+      if (text === request || BROWSER_CONTINUATION.test(text)) continue;
+      return requestedBrowserTarget(text, users.slice(0, i));
+    }
+    return;
+  }
+  const current = request;
   if (/^(?:how|what|why|which|where)\b/i.test(current) && !/\bfor me\b/i.test(current)) return;
-  const external = externalChrome.test(current);
-  const profile = (current.match(/\b(?:from|using|use)\s+(?:the\s+)?["“]?([\w -]{1,60}?)["”]?\s+(?:chrome\s+|browser\s+)?profile\b/i)
+  const external = externalChrome.test(current) || outsidePilo.test(current);
+  const profile = (current.match(/\b(?:from|using)\s+(?:the\s+)?["“]?([\w -]{1,60}?)["”]?\s+(?:chrome\s+|browser\s+)?profile\b/i)
+    ?? current.match(/\buse\s+(?:the\s+)?["“]?([\w -]{1,60}?)["”]?\s+(?:chrome\s+|browser\s+)?profile\b/i)
     ?? current.match(/\b(?:chrome|browser) profile\s+(?:named\s+)?["“]([^"”]+)["”]/i))?.[1].trim();
   if (external) {
     // A correction can change the browser without repeating the requested profile.
-    const previous = confirmed ? prior.at(-2) : prior.at(-1);
+    const previous = prior.at(-1);
     const correction = /\b(?:not|instead|outside)\b/i.test(current);
-    const inherited = correction && previous ? requestedBrowserTarget(previous.text)?.profile : undefined;
+    const inherited = correction && previous
+      ? requestedBrowserTarget(previous.text, history.slice(0, history.lastIndexOf(previous)))?.profile
+      : undefined;
     return { external: true, profile: profile || inherited };
   }
   if (profile && /\b(?:browser|chrome)\b/i.test(current)) return { external: false, profile };
@@ -31,3 +61,6 @@ export function externalChromeEndpoint(profile: string | undefined, boundProfile
   if (!/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d{0,4}\/?$/i.test(endpoint)) return;
   try { return new URL(endpoint).origin; } catch { return; }
 }
+
+/** Questions about the visible browser are requests for observation. */
+export const CURRENT_BROWSER_QUESTION = /\b(?:what|which)\b[^.!?\n]{0,50}\b(?:website|site|page|tab)\b[^.!?\n]{0,80}\b(?:open(?:ed)?|current(?:ly)?|browser|chrome)\b|\b(?:identify|read|inspect|look at|check)\b[^.!?\n]{0,40}\b(?:this|current|active|opened?)\s+(?:website|site|page|tab)\b/i;

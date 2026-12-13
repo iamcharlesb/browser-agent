@@ -274,3 +274,48 @@ test("nativeAgentRunner throws on truncated Chat Completions finish_reason lengt
     /truncated \(finish_reason: length\)/
   );
 });
+
+for (const useResponses of [true,false]) test(`selected reasoning effort reaches ${useResponses?'Responses':'Chat'} API`,async()=>{
+  let sent:any;
+  const client=new OpenAI({apiKey:'local-test',baseURL:'http://provider.test/v1',fetch:async(_url,init)=>{
+    sent=JSON.parse(String(init?.body));
+    const data=useResponses?{id:'resp',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Checked'}]}],usage:{input_tokens:1,output_tokens:1,total_tokens:2}}:{id:'chat',choices:[{message:{role:'assistant',content:'Checked'},finish_reason:'stop'}],usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}};
+    return new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
+  }});
+  await runWithNativeAgentRunner({botName:'Pilo',systemPrompt:'Verify',initialUserPrompt:'Check',model:'configured-model',apiKey:'local-test',openAIClient:client,useResponses,maxSteps:1,reasoningEffort:'high',tools:[],shouldAbort:()=>false,onToolCall:async()=>({output:'ok'})});
+  assert.equal(useResponses?sent.reasoning.effort:sent.reasoning_effort,'high');
+});
+
+for(const useResponses of [true,false])test(`fresh tool pixels reach the next ${useResponses?'Responses':'Chat'} model turn`,async()=>{
+  const requests:any[]=[];let imageReady=false,imagesReady=false;
+  const png='data:image/png;base64,c291cmNlLXBpeGVscw==';
+  const client=new OpenAI({apiKey:'local-test',baseURL:'http://provider.test/v1',fetch:async(_url,init)=>{
+    requests.push(JSON.parse(String(init?.body)));const first=requests.length===1;
+    const data=useResponses?{id:'resp_'+requests.length,output:first?[{type:'function_call',name:'inspect_view',call_id:'view',arguments:'{}'}]:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Inspected'}]}]}:{id:'chat_'+requests.length,choices:[{message:first?{role:'assistant',content:null,tool_calls:[{id:'view',type:'function',function:{name:'inspect_view',arguments:'{}'}}]}:{role:'assistant',content:'Inspected'},finish_reason:first?'tool_calls':'stop'}]};
+    return new Response(JSON.stringify(data),{headers:{'content-type':'application/json'}});
+  }});
+  await runWithNativeAgentRunner({botName:'Pilo',systemPrompt:'Inspect the result',initialUserPrompt:'Inspect',model:'configured-model',apiKey:'local-test',openAIClient:client,useResponses,maxSteps:3,tools:[{type:'function',function:{name:'inspect_view',description:'Inspect',parameters:{type:'object',properties:{}}}}],shouldAbort:()=>false,getLatestObservationImage:()=>imageReady?'ZnJlc2gtc2NyZWVuc2hvdA==':undefined,getLatestToolImages:()=>{if(!imagesReady)return[];imagesReady=false;return[png]},onToolCall:async()=>{imageReady=true;imagesReady=true;return{output:'Result image saved'}}});
+  assert.equal(requests.length,2);const second=JSON.stringify(requests[1]);assert.match(second,/Actual visual evidence/);assert.ok(second.includes(png));assert.ok(second.includes('ZnJlc2gtc2NyZWVuc2hvdA=='));
+});
+
+for (const useResponses of [true, false]) {
+  for (const answer of ["", "Finished without verification"]) {
+    test(`native runner refuses ${answer || "empty replies"} (responses=${useResponses})`, async () => {
+      let calls = 0;
+      const client = new OpenAI({apiKey:"test", fetch:async (_url, init) => {
+        calls++;
+        assert.match(String(init?.body), /Draft newsletter/);
+        return Response.json(useResponses ? {id:"reply",output:answer ? [{type:"message",content:[{type:"output_text",text:answer}]}] : []}
+          : {choices:[{finish_reason:"stop",message:{role:"assistant",content:answer}}]});
+      }});
+      const outcome = await runWithNativeAgentRunner({
+        botName:"Pilo",systemPrompt:"Verify",initialUserPrompt:"Continue",model:"fixture",apiKey:"test",
+        useResponses,openAIClient:client,maxSteps:5,tools:[],shouldAbort:()=>false,
+        getPlanCheckpoint:()=>"Draft newsletter",checkPrematureFinish:()=>"Still pending",onToolCall:async()=>({output:""})
+      });
+      assert.equal(outcome.success,false);
+      assert.equal(outcome.terminationReason,answer ? "unverified_result" : "empty_response");
+      assert.equal(calls,answer ? 3 : 1);
+    });
+  }
+}

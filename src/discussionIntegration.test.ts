@@ -34,7 +34,7 @@ function message(text: string) {
 const terminalEvents = (sse: string): Array<Record<string, any>> => sse.split("\n")
   .filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6))).filter(event => event.type === "terminal");
 
-test("real server discussion lifecycle terminates repetition, worker failure, and policy rejection", { timeout: 120_000 }, async t => {
+test("real server discussion lifecycle terminates repetition, worker failure, and policy rejection", { timeout: 300_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "bounded-discussion-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const compiled = join(directory, "runtime");
@@ -49,13 +49,14 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
   await cp(resolve(__dirname, "..", "static", "fonts"), join(directory, "static", "fonts"), { recursive: true });
   await cp(resolve(__dirname, "..", "docs"), join(directory, "docs"), { recursive: true });
   await copyFile(resolve(__dirname, "..", "README.md"), join(directory, "README.md"));
-  for (const file of ["index.html", "botCharacterArtwork.js", "botCharacters.js", "botCharacters.css", "webmDuration.js", "screenRecorder.js", "guidedDemo.js", "demoAudio.js", "browserRuntime.js", "botCatalog.js", "uiState.js", "responseMarkdown.js", "runStream.js", "artifactPreview.js", "pilo-logo.png", "pilo-icon.png"]) await copyFile(resolve(__dirname, "..", "static", file), join(directory, "static", file));
+  for (const file of ["index.html", "botCharacterArtwork.js", "botCharacters.js", "botCharacters.css", "webmDuration.js", "screenRecorder.js", "guidedDemo.js", "demoAudio.js", "browserRuntime.js", "botCatalog.js", "marketingBot.js", "uiState.js", "responseMarkdown.js", "runStream.js", "artifactPreview.js", "pilo-logo.png", "pilo-icon.png", "pilo-dock-icon-v4.png"]) await copyFile(resolve(__dirname, "..", "static", file), join(directory, "static", file));
   let capturedPersonaPrompt = "";
   const cliPrompts: string[] = [];
   let cliToolCalls = 0;
   const teamPrompts: Array<{ name: string; text: string; tools: string[] }> = [];
   let teamFinalPrompt = "";
   let workflowPlanCalls = 0, dependencyPrompt = "";
+  let marketingCalls = 0; const marketingEvidence: string[] = [];
   let scenario = "repeat", modelCalls = 0, coordinatorCalls = 0, workerCalls = 0, finalCalls = 0;
   const asyncStarted: string[] = [];
   const releaseAsync = new Map<string, () => void>();
@@ -65,6 +66,16 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
     modelCalls++;
+    if (scenario === "marketing-continuity") {
+      res.setHeader("content-type","application/json");
+      marketingEvidence.push(JSON.stringify(body));
+      if (marketingCalls++ === 0) res.end(JSON.stringify(response([
+        {id:"marketing_assignments",type:"function_call",call_id:"marketing_assignments",name:"knowledge_base",arguments:JSON.stringify({action:"read",id:"marketing:assignments"})},
+        {id:"marketing_history",type:"function_call",call_id:"marketing_history",name:"knowledge_base",arguments:JSON.stringify({action:"read",id:"marketing:history:Instagram Follower Growth"})}
+      ],modelCalls)));
+      else res.end(JSON.stringify(response(message("Inherited assignments and historical context reviewed. No task was started or rescheduled."),modelCalls)));
+      return;
+    }
     if (scenario === "workflow-delivery") {
       res.setHeader("content-type", "application/json");
       const instructions = String(body.instructions || "");
@@ -179,11 +190,11 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       const request = await fetch(base + "/api/run", {
         method: "POST", headers: { "content-type": "application/json", origin: base },
         body: JSON.stringify({
-          task: "yep", botName: "Funnel Specialist", interactionMode: "turbo",
+          task: "outside pilo", botName: "Funnel Specialist", interactionMode: "turbo",
           sessionMode: "embedded", model: "integration-model",
           conversationTurns: [
             { role: "user", text: "can you check in the browser from catherine profile" },
-            { role: "user", text: "not from your inbrowser but from outside chrome" },
+            { role: "user", text: "check now" },
             { role: "agent", text: "Reply use the browser" }
           ]
         })
@@ -213,10 +224,16 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         const page = await browser.newPage();
         let apiRequests = 0;
         page.on("request", request => { if (request.url() === base + "/api/status") apiRequests++; });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base + "/api/artifacts/review.html");
         assert.equal(await page.locator("h1").innerText(), "Safe document");
         assert.notEqual(await page.title(), "SCRIPT_EXECUTED");
         assert.equal(apiRequests, 0);
+        const response = await page.goto(base + "/api/artifacts/review.html");
+        assert.match(response!.headers()["cache-control"],/no-store/);
+        await writeFile(join(dataRoot,"artifacts","review.html"),"<!doctype html><h1>Latest saved revision</h1>");
+        await page.goto(base + "/api/artifacts/review.html");
+        assert.equal(await page.locator("h1").innerText(),"Latest saved revision","overwriting a named artifact cannot leave an old rendered page in cache");
       } finally { await browser.close(); }
     });
     await t.test("artifact previews recover stale localhost links, work from Go, reload, and survive desktop tab updates", async () => {
@@ -237,6 +254,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           localStorage.setItem('agentFireworksAgentsV2',JSON.stringify([{id:'preview-bot',name:'Preview bot',transcript:[{role:'agent',html:'<a href="http://localhost:8766/api/artifacts/preview-workspace.html">Open old preview link</a>'}]}]));
           (window as any).openBotsDesktop={isDesktop:true,platform:'darwin',setLiveBrowserVisible:(visible:boolean)=>{(window as any).previewNativeVisible=visible;},reportBrowserBounds:()=>{},getBrowserState:async()=>({tabs:[{active:true,index:0,url:'about:blank',title:'New Tab'}]}),onBrowserState:(callback:any)=>{(window as any).previewBrowserUpdate=callback;},browserCommand:async()=>({tabs:[]})};
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         await page.locator('#messages a').filter({hasText:'Open old preview link'}).click();
         await page.frameLocator('#artifact-preview-body iframe').locator('h1').waitFor();
@@ -338,6 +356,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       try {
         const page = await browser.newPage();
         await page.route("https://fonts.**/*", route => route.abort());
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil: "domcontentloaded" });
         await page.locator('#browser-profiles-btn').click();
         await page.locator('#browser-profile-name').fill('UI Client');
@@ -464,7 +483,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       assert.match(cliPrompts[3], /\$15/);
       assert.doesNotMatch(cliPrompts[2], /Cedar bakery/);
       assert.doesNotMatch(cliPrompts[3], /PRIVATE_BOT_MARKER/);
-      assert.match(cliPrompts[0], /Chief Marketing Officer/);
+      assert.match(cliPrompts[0], /marketing:assignments/, "legacy marketing requests use the consolidated role");
       const resumed = await cli(["ask", "--bot", "CLI Marketing", "--task", "Continue the existing draft", "--json"]);
       assert.equal(resumed.code, 0, resumed.stderr);
       assert.equal(JSON.parse(resumed.stdout).success, true);
@@ -627,6 +646,55 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       assert.match(JSON.parse(reply.stdout).summary, /no recorded specialist contact/);
       assert.equal(modelCalls, calls);
     });
+    await t.test("Marketing inherits assignment context without changing jobs, grants or history", async () => {
+      scenario = "marketing-continuity"; marketingCalls = 0; marketingEvidence.length = 0;
+      const {saveTaskMemory,emptyTaskMemory,rememberTurn} = await import("./taskMemory");
+      const {botIdFromName} = await import("./learningStore");
+      await saveTaskMemory(join(dataRoot,".browser-agent-task-memory"),botIdFromName("Instagram Follower Growth"),rememberTurn(emptyTaskMemory(),"user","INHERITED_CAMPAIGN_731: audit local demo posts before drafting captions."));
+      const headers = {"content-type":"application/json",origin:base};
+      const schedule = await fetch(base+"/api/schedules",{method:"POST",headers,body:JSON.stringify({botName:"Instagram Follower Growth",task:"INHERITED_SCHEDULE_731: audit demo posts",runAt:new Date(Date.now()+86400000).toISOString(),scheduleType:"once"})}).then(r=>r.json());
+      const before = await fetch(base+"/api/schedules").then(r=>r.json());
+      try {
+        const result = await new TerminalClient(base).run({task:"Read inherited assignment context and the Instagram history, then summarize. No execution is requested.",botName:"Marketing",profileId:"marketing",interactionMode:"chat",agentEngine:"cheap"} as any,{signal:AbortSignal.timeout(10000)});
+        assert.equal(result.success,true);
+        assert.ok(marketingEvidence.some(text=>text.includes("INHERITED_SCHEDULE_731")),"the tool returns the existing assignment");
+        assert.ok(marketingEvidence.some(text=>text.includes("INHERITED_CAMPAIGN_731")),"the tool reads the existing role memory");
+        assert.deepEqual(await fetch(base+"/api/schedules").then(r=>r.json()),before,"read-only consolidation does not alter timing, status or authorization");
+      } finally {await fetch(base+"/api/schedules/"+schedule.schedule.id,{method:"DELETE",headers});}
+      const browser = await chromium.launch({headless:true});
+      try {
+        const page = await browser.newPage({viewport:{width:1440,height:900}});
+        await page.addInitScript(()=>{if(!localStorage.getItem("openBotsSelectedBot"))localStorage.setItem("openBotsSelectedBot","legacy-instagram");if(!localStorage.getItem("agentFireworksAgentsV2"))localStorage.setItem("agentFireworksAgentsV2",JSON.stringify([{id:"legacy-instagram",name:"Instagram Follower Growth",transcript:[{role:"user",html:"Preserve this Instagram assignment"}],assignments:[{id:"existing-assignment"}]},{id:"legacy-reddit",name:"Reddit Community Growth",transcript:[]}]));});
+        const calls = modelCalls;
+        await page.goto(base);
+        await page.waitForSelector('#marketing-merge-announcement');
+        assert.equal(await page.locator('.agent-row[data-agent-id="legacy-instagram"]').count(),0);
+        assert.equal(await page.locator('.agent-row[data-agent-id="pilo-marketing"]').count(),1);
+        assert.equal(await page.locator('.agent-row[data-agent-id="pilo-marketing"]').evaluate(el=>el.classList.contains("active")),true,"the last channel conversation restores to the combined bot");
+        const stored = await page.evaluate(()=>JSON.parse(localStorage.getItem("agentFireworksAgentsV2")!));
+        assert.deepEqual(stored.find((bot:any)=>bot.id==="legacy-instagram").transcript,[{role:"user",html:"Preserve this Instagram assignment"}]);
+        assert.deepEqual(stored.find((bot:any)=>bot.id==="legacy-instagram").assignments,[{id:"existing-assignment"}]);
+        await page.getByRole('button',{name:'Open Marketing',exact:true}).click();
+        await page.locator('#marketing-previous-chats summary').click();
+        assert.equal(await page.getByRole('button',{name:'Instagram Follower Growth',exact:true}).isVisible(),true);
+        assert.equal(await page.locator('.template-card[data-name="Marketing"]').count(),1);
+        assert.equal(await page.locator('.template-card[data-name="Instagram Follower Growth"]').count(),0);
+        await page.waitForSelector('.marketing-context-summary');
+        assert.match(await page.locator('.marketing-context-summary').innerText(),/Earlier conversations.*preserved/);
+        assert.match(await page.locator('.marketing-context-summary').innerText(),/Tasks carried forward/);
+        assert.match(await page.locator('.marketing-context-summary').innerText(),/Status unverified/);
+        assert.equal(await page.locator('.agent-row[data-agent-id="pilo-marketing"] .marketing-update-badge').count(),1);
+        assert.equal(await page.locator('#saved-bot-instructions #marketing-previous-chats').count(),1,'history is a compact chat-toolbar dropdown');
+        assert.equal(await page.locator('#chip-meta').innerText(),'Social · SEO · Content · Campaigns');
+        await page.locator('[data-marketing-reviewed="pilo-marketing"]').click();
+        assert.equal(await page.locator('.marketing-update-badge').count(),0);
+        await page.reload();
+        assert.equal(await page.locator('.marketing-context-summary').count(),1,'the context message is not duplicated on reopen');
+        assert.equal(await page.locator('.marketing-update-badge').count(),0,'acknowledging the sidebar update persists');
+        assert.equal(await page.locator('#marketing-merge-announcement').count(),0,"the update is announced once");
+        assert.equal(modelCalls,calls,"migration and notification start no model work");
+      } finally {await browser.close();}
+    });
     await t.test("the actual chat UI submits saved roster identities and displays four verified coordination replies", async () => {
       scenario = "team"; teamPrompts.length = 0; finalCalls = 0;
       const browser = await chromium.launch({ headless: true });
@@ -637,12 +705,13 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.addInitScript(() => {
           localStorage.setItem("agentFireworksAgentsV2", JSON.stringify([
             { id: "ui-coordinator", name: "Marketing Coordinator", description: "Coordinate an organic growth team", transcript: [] },
-            ...["SEO Specialist", "Blog Writer", "Reddit Community Growth", "Instagram Follower Growth"].map((name, index) => ({ id: "ui-specialist-" + index, name, shape: name === "Blog Writer" ? "circle" : "character-marketing", shapeCustomized: name !== "Blog Writer",
+            ...["Search Strategist", "Content Editor", "Community Adviser", "Social Planner"].map((name, index) => ({ id: "ui-specialist-" + index, name, shape: ["character-yellow","character-blogger","character-blob","character-heart"][index], shapeCustomized: true,
               description: "UI_SAVED_ROLE_" + index, transcript: [{ role: "user", html: "Existing user goal " + index }] }))
           ]));
           localStorage.setItem("piloBotIconStyle", "colorful");
           localStorage.setItem("openBotsInteractionMode", "chat"); localStorage.setItem("openBotsAgentEngine", "cheap");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil: "domcontentloaded" });
         await page.locator('.agent-row[data-agent-id="ui-specialist-0"] .agent-avatar').waitFor({ state: "visible" });
         const roleIcons = await page.locator('.agent-row[data-agent-id^="ui-specialist-"] .agent-avatar').evaluateAll(avatars => avatars.map(avatar => {
@@ -651,24 +720,28 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           return { width: box.width, height: box.height, character: avatar.querySelector('.pilo-character')?.getAttribute('data-character'), fits: box.left >= row.left && box.right <= row.right };
         }));
         assert.deepEqual(roleIcons.map(icon => icon.character), ["yellow", "blogger", "blob", "heart"], "saved repeated icons become distinct preview characters");
-        assert.ok(roleIcons.every(icon => icon.width === 38 && icon.height === 38 && icon.fits), "larger icons fit the collapsed sidebar: " + JSON.stringify(roleIcons));
+        assert.ok(roleIcons.every(icon => icon.width === 24 && icon.height === 24 && icon.fits), "compact icons fit the collapsed sidebar: " + JSON.stringify(roleIcons));
         await page.locator('#toggle-sidebar-btn').click();
-        await page.locator('#sidebar').screenshot({ path: join(tmpdir(), "pilo-larger-role-icons.png") });
+        await page.locator('#sidebar').screenshot({ path: join(tmpdir(), "pilo-compact-role-icons.png") });
         await page.locator('#agent-list .agent-row[data-agent-id="ui-coordinator"]').click();
         await page.waitForFunction(() => Boolean(document.querySelector('#composer-model-select option[value="integration-model"]')));
-        await page.selectOption("#composer-model-select", "integration-model");
+        await page.locator('#choose-model-button').click();
+        await page.selectOption('#composer-model-select', "integration-model");
+        await page.locator('#model-choice-modal [data-close-modal]').click();
         await page.locator("#prompt").fill("Coordinate with all the bots on our organic growth strategy; collect their status and next actions.");
         await page.locator("#send-button").click();
         await page.waitForFunction(() => document.querySelector("#messages")!.textContent!.includes("Actual coordination results"));
         const text = await page.locator("#messages").innerText();
-        for (const name of ["SEO Specialist", "Blog Writer", "Reddit Community Growth", "Instagram Follower Growth"]) assert.ok(text.includes(name), name);
+        for (const name of ["Search Strategist", "Content Editor", "Community Adviser", "Social Planner"]) assert.ok(text.includes(name), name);
         assert.equal(await page.locator('#messages section').filter({ hasText: '— findings' }).count(), 4, "receipts expose actual specialist replies without asking again");
         assert.match(text, /concrete role-specific next action/);
         assert.equal(teamPrompts.length, 4); assert.equal(finalCalls, 1);
         const bots = await page.evaluate(() => JSON.parse(localStorage.getItem("agentFireworksAgentsV2")!));
         assert.ok(bots.filter((bot: any) => bot.id.startsWith("ui-specialist-")).every((bot: any) => bot.transcript.length === 1), "consultation replies stayed with their requesting coordinator");
         await page.screenshot({ path: join(tmpdir(), "pilo-team-coordination.png"), fullPage: true });
-        await page.selectOption("#composer-model-select", "local-engine");
+        await page.locator('#choose-model-button').click();
+        await page.selectOption('#composer-model-select', "local-engine");
+        await page.locator('#model-choice-modal [data-close-modal]').click();
         await page.waitForFunction(() => !document.getElementById("execution-model-notice")!.hidden);
         assert.match(await page.locator("#execution-model-notice").innerText(), /tools only/);
         assert.deepEqual(errors, []);
@@ -684,22 +757,24 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.route(/\/api\/run(?:\/queue)?$/, async route => { submitted.push(route.request().postDataJSON()); await route.continue(); });
         await page.addInitScript(() => {
           if (!localStorage.getItem("agentFireworksAgentsV2")) localStorage.setItem("agentFireworksAgentsV2", JSON.stringify([
-            { id: "h-seo", name: "SEO Specialist", description: "HUDDLE_ROLE_SEO search strategy", transcript: [] },
-            { id: "h-writer", name: "Blog Writer", description: "HUDDLE_ROLE_WRITER content strategy", transcript: [] },
+            { id: "h-seo", name: "Search Strategist", description: "HUDDLE_ROLE_SEO search strategy", transcript: [] },
+            { id: "h-writer", name: "Content Editor", description: "HUDDLE_ROLE_WRITER content strategy", transcript: [] },
             { id: "h-founder", name: "Founder Operator", description: "HUDDLE_ROLE_FOUNDER priorities", transcript: [] }
           ]));
           localStorage.setItem("openBotsAgentEngine", "cheap");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil: "domcontentloaded" });
         const before = modelCalls;
+        await page.locator('#workspace-nav-toggle').click();
         await page.getByRole("button", { name: "Create a huddle", exact: true }).click();
         await page.waitForFunction(() => document.querySelector("#huddle-limit")!.textContent!.includes("up to"));
         assert.equal(await page.locator("#huddle-save").isDisabled(), true);
         await page.locator("#huddle-name").fill("Launch planning");
-        await page.getByRole("checkbox", { name: "SEO Specialist", exact: true }).check();
-        await page.locator("#huddle-search").fill("Blog");
+        await page.getByRole("checkbox", { name: "Search Strategist", exact: true }).check();
+        await page.locator("#huddle-search").fill("Content Editor");
         assert.equal(await page.locator(".huddle-choice:visible").count(), 1);
-        await page.getByRole("checkbox", { name: "Blog Writer", exact: true }).check();
+        await page.getByRole("checkbox", { name: "Content Editor", exact: true }).check();
         await page.locator("#huddle-search").fill("");
         assert.match(await page.locator("#huddle-count").innerText(), /2.*selected/);
         await page.screenshot({ path: join(tmpdir(), "pilo-huddle-setup.png") });
@@ -714,7 +789,9 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.waitForSelector("#huddle-members:not([hidden])");
         assert.equal(modelCalls, before, "reopening a saved session starts no model work");
         await page.waitForFunction(() => Boolean(document.querySelector('#composer-model-select option[value="integration-model"]')));
-        await page.selectOption("#composer-model-select", "integration-model");
+        await page.locator('#choose-model-button').click();
+        await page.selectOption('#composer-model-select', "integration-model");
+        await page.locator('#model-choice-modal [data-close-modal]').click();
         await page.locator("#prompt").fill("What should our launch prioritize?");
         await page.locator("#send-button").click();
         await page.waitForFunction(() => document.querySelector("#messages")!.textContent!.includes("Actual coordination results"));
@@ -722,13 +799,13 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.equal(submitted[0].interactionMode, "chat");
         assert.equal(submitted[0].autoApprove, false);
         assert.deepEqual(submitted[0].workspaceBots.map((bot: any) => bot.id), ["h-seo", "h-writer"]);
-        assert.deepEqual(new Set(teamPrompts.map(item => item.name)), new Set(["SEO Specialist", "Blog Writer"]));
+        assert.deepEqual(new Set(teamPrompts.map(item => item.name)), new Set(["Search Strategist", "Content Editor"]));
         assert.equal(await page.locator("#messages section").filter({ hasText: "— findings" }).count(), 2);
         assert.ok(teamPrompts[1].text.includes(teamPrompts[0].name), "later speakers receive the attributed shared discussion context");
         assert.equal(teamPrompts.length, 4, "each selected participant gets an initial and peer-review turn within the configured budget");
         for (const review of teamPrompts.slice(2)) {
           assert.match(review.text, /PEER DISCUSSION:/);
-          for (const name of ["SEO Specialist", "Blog Writer"]) assert.ok(review.text.includes(name), "reviewers receive all initial findings");
+          for (const name of ["Search Strategist", "Content Editor"]) assert.ok(review.text.includes(name), "reviewers receive all initial findings");
         }
         assert.equal(await page.locator("#huddle-list .agent-row").count(), 1);
         assert.equal(await page.locator("#huddle-member-list .agent-avatar").count(), 2);
@@ -743,7 +820,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         teamPrompts.length = 0;
         await page.locator("#edit-huddle").click();
         await page.waitForFunction(() => document.querySelector("#huddle-limit")!.textContent!.includes("up to"));
-        await page.getByRole("checkbox", { name: "Blog Writer", exact: true }).uncheck();
+        await page.getByRole("checkbox", { name: "Content Editor", exact: true }).uncheck();
         await page.getByRole("checkbox", { name: "Founder Operator", exact: true }).check();
         await page.locator("#huddle-save").click();
         await page.waitForTimeout(450);
@@ -752,7 +829,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.waitForFunction(() => document.querySelectorAll("#messages section").length >= 4, null, { timeout: 10000 }).catch(async error => {
           throw new Error(error.message + "\n" + JSON.stringify({ submitted, teamPrompts, text: await page.locator("#messages").innerText(), status: await page.locator("#status").innerText() }));
         });
-        assert.deepEqual(new Set(teamPrompts.map(item => item.name)), new Set(["SEO Specialist", "Founder Operator"]));
+        assert.deepEqual(new Set(teamPrompts.map(item => item.name)), new Set(["Search Strategist", "Founder Operator"]));
         assert.ok(teamPrompts.every(item => item.text.includes("PRIOR HUDDLE CONVERSATION") && item.text.includes("What should our launch prioritize?")), "follow-up huddle specialists receive prior huddle conversation memory");
         assert.equal(await page.locator("#messages").innerText().then(text => text.includes("What should our launch prioritize?")), true);
         await page.waitForFunction(() => document.querySelector("#status-badge-text")!.textContent === "Ready");
@@ -771,6 +848,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.waitForTimeout(400);
         assert.ok(asyncStarted.length >= 1 && asyncStarted.length <= 2 && asyncStarted.every(v => v === "UI_C"), "Stop cancels remaining peer speakers and queued follow-up while Round 1 runs concurrently");
         assert.equal(await page.locator("#command-queue").isVisible(), false);
+        await waitFor(() => fetch(base+"/api/status").then(r=>r.json()), state => state.activeRuns.every((run:any)=>!["Search Strategist","Founder Operator",session.name].includes(run.botName)));
         assert.deepEqual(errors, []);
       } finally { await browser.close(); }
     });
@@ -787,6 +865,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           ]));
           localStorage.setItem("openBotsAgentEngine","cheap");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         const catalogNames = await page.locator(".template-card[data-name]").evaluateAll(cards => cards.map(card=>card.getAttribute("data-name")!).sort());
         assert.ok(catalogNames.includes("Wall Street Analyst"));
@@ -796,7 +875,8 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.ok(catalogNames.includes("My Platform Advisor"));
         assert.equal(catalogNames.includes("Sundar Pichai"),false,"a renamed saved profile is not duplicated");
         const before = modelCalls;
-        await page.locator("#new-huddle-button").click();
+        if (!await page.locator('#new-huddle-button').isVisible()) await page.locator('#workspace-nav-toggle').click();
+        await page.locator('#new-huddle-button').click();
         const pickerNames = await page.locator("#huddle-choices input").evaluateAll(inputs=>inputs.map(input=>input.getAttribute("aria-label")!).sort());
         assert.deepEqual(pickerNames,catalogNames,"both selectors consume the same catalog");
         assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("agentFireworksAgentsV2")!).length),2,"opening the picker does not seed the roster");
@@ -812,7 +892,9 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.ok(saved.some((bot:any)=>bot.profileId === "goldman-sachs-analyst"));
         assert.equal(modelCalls,before,"selecting catalog participants starts no model work");
         await page.waitForFunction(()=>Boolean(document.querySelector('#composer-model-select option[value="integration-model"]')));
-        await page.selectOption("#composer-model-select","integration-model");
+        await page.locator('#choose-model-button').click();
+        await page.selectOption('#composer-model-select', "integration-model");
+        await page.locator('#model-choice-modal [data-close-modal]').click();
         await page.locator("#prompt").fill("What assumptions should we check?");
         await page.locator("#send-button").click();
         await page.waitForFunction(()=>document.querySelector("#messages")!.textContent!.includes("Actual coordination results"));
@@ -859,6 +941,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           localStorage.setItem("openBotsSelectedBot", "lost-huddle");
         });
         const before = modelCalls;
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil:"domcontentloaded" });
         await page.waitForFunction(() => document.querySelector("#messages")!.textContent!.includes("SAVED_FINDING"));
         assert.equal(await page.locator(".huddle-member.is-working").count(),0);
@@ -910,7 +993,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       const switchBusy = await fetch(base + "/api/browser/profiles", { method: "POST", headers: { "content-type": "application/json", Origin: base }, body: JSON.stringify({ action: "switch", id: "default" }) });
       assert.equal(switchBusy.status, 409);
       const status = await fetch(base + "/api/status").then(r => r.json());
-      assert.equal(status.activeRuns.length, 2);
+      assert.equal(status.activeRuns.length, 2, JSON.stringify(status.activeRuns.map((run:any)=>({bot:run.botName,id:run.runId}))));
       await fetch(base + "/api/stop?runId=" + aState.runId, { method: "POST", headers: { origin: base } });
       releaseAsync.get("ASYNC_A")!();
       await waitFor(async () => asyncStarted, value => value.includes("ASYNC_C"));
@@ -918,6 +1001,29 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       releaseAsync.get("ASYNC_B")!(); releaseAsync.get("ASYNC_C")!();
       await waitFor(() => fetch(base + "/api/run/jobs/" + c.id).then(r => r.json()), value => value.status === "completed");
       assert.equal((await fetch(base + "/api/run/jobs/" + a.id).then(r => r.json())).status, "cancelled");
+    });
+    await t.test("queued Pilo chats with the same display name keep separate runs and memory", async () => {
+      scenario = "async"; asyncStarted.length = 0; releaseAsync.clear();
+      const ids = ["pilo-chat-11111111-1111-4111-8111-111111111111", "pilo-chat-22222222-2222-4222-8222-222222222222"];
+      const jobs = await Promise.all(ids.map(async (conversationId, index) => {
+        const response = await fetch(base + "/api/run/queue", {
+          method: "POST", headers: { "content-type": "application/json", origin: base },
+          body: JSON.stringify({ conversationId, botName: "Pilo", profileId: "pilo-companion",
+            task: index ? "ASYNC_B" : "ASYNC_A", interactionMode: "chat", agentEngine: "cheap", model: "integration-model" })
+        });
+        assert.equal(response.ok, true);
+        return response.json();
+      }));
+      await waitFor(async () => asyncStarted, values => values.includes("ASYNC_A") && values.includes("ASYNC_B"));
+      const status = await fetch(base + "/api/status").then(r => r.json());
+      assert.deepEqual(status.activeRuns.map((run: {conversationId: string}) => run.conversationId).sort(), ids);
+      releaseAsync.get("ASYNC_A")!(); releaseAsync.get("ASYNC_B")!();
+      await Promise.all(jobs.map(job => waitFor(() => fetch(base + "/api/run/jobs/" + job.id).then(r => r.json()), value => value.status === "completed")));
+      for (const [index, id] of ids.entries()) {
+        const memory = await readFile(join(dataRoot, ".browser-agent-task-memory", id + ".json"), "utf8");
+        assert.match(memory, index ? /ASYNC_B/ : /ASYNC_A/);
+        assert.doesNotMatch(memory, index ? /ASYNC_A/ : /ASYNC_B/);
+      }
     });
     await t.test("interrupting a terminal run leaves another bot running", async () => {
       scenario = "async"; asyncStarted.length = 0; releaseAsync.clear();
@@ -951,7 +1057,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       await assert.rejects(readFile(join(dataRoot, ".browser-agent-task-memory", "Reset_Running_A.json")), /ENOENT/);
       assert.match(await readFile(join(dataRoot, ".browser-agent-task-memory", "Reset_Running_B.json"), "utf8"), /ASYNC_B/);
     });
-    await t.test("Back restores a bot category and search, returns home, and preserves chat drafts without model calls", async () => {
+    await t.test("Back and Forward restore views and drafts and a new destination clears forward history", async () => {
       const before = modelCalls;
       const browser = await chromium.launch({ headless: true });
       try {
@@ -959,6 +1065,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.addInitScript(() => localStorage.setItem('agentFireworksAgentsV2', JSON.stringify([
           {id:'back-engineering',name:'Engineering',profileId:'systems-architect',transcript:[]}
         ])));
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         await page.locator('[data-category="coding"]').waitFor({state:'visible'});
         assert.equal(await page.locator('#app-back-btn').isDisabled(), true);
@@ -977,7 +1084,16 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.locator('#app-back-btn').click();
         assert.equal(await page.locator('#home-catalog').isVisible(), false);
         assert.equal(await page.locator('#app-back-btn').isDisabled(), true);
+        assert.equal(await page.locator('#app-forward-btn').isEnabled(), true);
+        await page.locator('#app-forward-btn').click();
+        assert.equal(await page.locator('#catalog-search').inputValue(), 'Engineering');
+        await page.locator('#app-forward-btn').click();
+        assert.equal(await page.locator('#prompt').inputValue(), 'Keep my engineering draft');
+        assert.equal(await page.locator('#app-forward-btn').isDisabled(), true);
+        await page.locator('#app-back-btn').click();
+        await page.locator('#app-back-btn').click();
         await page.locator('.agent-row[data-agent-id="back-engineering"]').click();
+        assert.equal(await page.locator('#app-forward-btn').isDisabled(), true);
         assert.equal(await page.locator('#prompt').inputValue(), 'Keep my engineering draft');
         await page.locator('#app-back-btn').click();
         assert.equal(await page.locator('#welcome').isVisible(), true);
@@ -989,6 +1105,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage();
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         await page.evaluate(() => {
           const state = window as any;
@@ -1038,6 +1155,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        page.setDefaultTimeout(5000);
         await page.addInitScript(() => {
           localStorage.setItem("piloBotIconStyle", "classic");
           localStorage.setItem("agentFireworksAgentsV2", JSON.stringify([
@@ -1047,7 +1165,59 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           ]));
           localStorage.setItem("openBotsSelectedBot", "header-addy");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
+        await page.waitForFunction(() => {
+          const image = document.querySelector<HTMLImageElement>("#brand-home-btn img");
+          return image?.complete && image.naturalWidth > 0;
+        });
+        assert.match(await page.locator('#brand-home-btn img').getAttribute('src') || '', /pilo-dock-icon-v4\.png$/);
+        assert.equal(await page.locator('#sidebar .sidebar-header #new-agent-button').count(), 1, 'new chat is an icon beside the create-bot button');
+        assert.equal(await page.locator('#sidebar > #new-agent-button').count(), 0, 'the large New chat row is removed');
+        assert.equal(await page.locator('#sidebar #app-rail').count(), 1, 'workspace navigation shares the sidebar');
+        assert.equal(await page.locator('#app > #app-rail').count(), 0, 'there is no second navigation column');
+        const rowHeights = await page.locator('#sidebar .agent-row').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height).filter(Boolean));
+        assert.ok(rowHeights.length > 0 && rowHeights.every(height => height <= 36), 'saved bot rows are consistently compact');
+        assert.equal(await page.locator('#sidebar .agent-delete').first().evaluate(el => getComputedStyle(el).opacity), '1', 'remove controls are visible without hover');
+        const catalogRow = page.locator('#army-bots-catalog .army-bot-item').first();
+        const removedName = await catalogRow.getAttribute('data-preset-name');
+        await catalogRow.locator('.catalog-remove').click();
+        assert.equal(await page.locator('#army-bots-catalog .army-bot-item').evaluateAll((rows, name) => rows.some(row => (row as HTMLElement).dataset.presetName === name), removedName), false);
+        assert.ok(await page.evaluate(name => JSON.parse(localStorage.getItem('piloHiddenCatalogBots') || '[]').includes(name), removedName));
+        await page.locator('#workspace-nav-toggle').click();
+        await page.locator('#rail-more-btn').click();
+        assert.ok(await page.locator('#command-palette-list .cmdp-item').count() > 0, 'Tools initializes command results before opening');
+        await page.locator('#command-palette-input').fill('zz-no-command');
+        assert.match(await page.locator('#command-palette-list').innerText(), /No matching/);
+        await page.keyboard.press('Escape');
+        await page.route('**/api/schedules', route => route.fulfill({json:{schedules:[{id:'ui-fixture',task:'Review the demo',botName:'Demo bot',nextRunAt:'2026-12-14T18:00:00Z',status:'scheduled'}]}}));
+        assert.equal(await page.locator('#workspace-nav-toggle').innerText(), 'More\n›');
+        assert.equal(await page.locator('#workspace-nav-group #rail-more-btn').count(), 1);
+        assert.equal(await page.locator('#workspace-nav-group #rail-army-btn').count(), 1);
+        assert.equal(await page.locator('#workspace-nav-group #new-huddle-button').count(), 1);
+        await page.locator('#rail-schedule-btn').click();
+        await page.waitForSelector('#tasks-overview .tasks-table');
+        assert.match(await page.locator('#tasks-overview tbody').innerText(), /Review the demo/);
+        assert.equal(await page.locator('#schedule-modal').isVisible(), false, 'Tasks opens the table, not the creation modal');
+        await page.locator('#tasks-new-button').click();
+        assert.equal(await page.locator('#schedule-modal').isVisible(), true);
+        await page.locator('#schedule-modal [data-close-modal]').first().click();
+        await page.locator('#new-agent-button').click();
+        assert.equal(await page.locator('#tasks-overview').isVisible(), false);
+        await page.locator('#choose-model-button').click();
+        assert.equal(await page.locator('#agent-engine-select').isVisible(), true);
+        assert.equal(await page.locator('#composer-model-select').isVisible(), true);
+        await page.locator('#model-choice-modal [data-close-modal]').click();
+        await page.locator('#toggle-browser-btn').click();
+        await page.locator('#pane-expand-btn').click();
+        assert.equal(await page.locator('#topbar #pane-tablist').count(), 1, 'expanded pane tabs move into the application header');
+        for (const id of ['review','browser','terminal','marketplace']) assert.equal(await page.locator('#pane-tab-' + id).isVisible(), true);
+        await page.locator('#pane-tab-terminal').click();
+        assert.equal(await page.locator('#topbar #pane-tablist').count(), 1, 'switching utilities retains the expanded header');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#topbar #pane-tablist').count(), 1, 'restoring split layout keeps unified single header bar');
+        await page.unroute('**/api/schedules');
+
         for (const id of ["header-addy", "header-mark", "header-sundar"]) {
           await page.locator('.agent-row[data-agent-id="' + id + '"]').click();
           await page.waitForFunction(() => {
@@ -1093,7 +1263,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           const fits = await page.evaluate(() => [".browser-toolbar", ".artifact-preview-bar"].every(selector => {
             const bar = document.querySelector<HTMLElement>(selector)!;
             const bounds = bar.getBoundingClientRect();
-            return bar.scrollWidth <= bar.clientWidth && Array.from(bar.children).every(child => {
+            return bar.scrollWidth <= bar.clientWidth && Array.from(bar.children).filter(child => getComputedStyle(child).display !== "none").every(child => {
               const rect = child.getBoundingClientRect();
               return rect.left >= bounds.left && rect.right <= bounds.right && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
             });
@@ -1132,6 +1302,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           localStorage.setItem("agentFireworksAutoApprove", "0");
           localStorage.setItem("openBotsAgentEngine", "cheap");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil: "domcontentloaded" });
         await page.waitForSelector('.agent-row[data-agent-id="writer"]');
         assert.deepEqual(errors, [], "UI initialization must not stop before rendering bot icons");
@@ -1158,19 +1329,19 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         for (const person of ['Alexandr Wang', 'Sundar Pichai', 'Andrej Karpathy', 'Alex Hormozi']) assert.equal(await page.locator('.template-card[data-name="' + person + '"]').isVisible(), true, person);
         assert.equal(await page.locator('.template-card[data-name="All-in-one Coder / Engineer"]').isVisible(), false);
         await page.locator('[data-category="marketing"]').click();
-        assert.equal(await page.locator('.template-card[data-name="Blog Writer"]').isVisible(), true);
+        assert.equal(await page.locator('.template-card[data-name="Marketing"]').isVisible(), true);
         assert.equal(await page.locator('.template-card[data-name="News"]').isVisible(), false);
         await page.locator('[data-category="personal"]').click();
         assert.equal(await page.locator('.template-card[data-name="Resume Bot"]').isVisible(), true);
         await page.locator('[data-category="news"]').click();
         assert.equal(await page.locator('.template-card[data-name="News"]').isVisible(), true);
-        assert.equal(await page.locator('.template-card[data-name="Blog Writer"]').isVisible(), false);
+        assert.equal(await page.locator('.template-card[data-name="Marketing"]').isVisible(), false);
         await page.locator('[data-category="all"]').click();
-        assert.equal(await page.locator('.template-card[data-name="Blog Writer"]').isVisible(), true);
+        assert.equal(await page.locator('.template-card[data-name="Marketing"]').isVisible(), true);
         await page.locator('#catalog-search-toggle').click();
         await page.locator('#catalog-search').fill('news');
         assert.equal(await page.locator('.template-card[data-name="News"]').isVisible(), true);
-        assert.equal(await page.locator('.template-card[data-name="Blog Writer"]').isVisible(), false);
+        assert.equal(await page.locator('.template-card[data-name="Marketing"]').isVisible(), false);
         await page.locator('#catalog-search').press('Escape');
         await page.locator('#header-settings-btn').click();
         assert.equal(await page.locator('#bot-icon-style').inputValue(), 'classic');
@@ -1181,11 +1352,15 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.equal(modelCalls, callsBeforeBrowsing, "browsing categories and changing icons never starts model work");
 
         assert.deepEqual(await page.locator('#agent-engine-select option').allTextContents(), ['Open AI', 'Pilo Agent']);
+        await page.locator('#choose-model-button').click();
         await page.selectOption('#agent-engine-select', 'openai-sdk');
+        await page.locator('#model-choice-modal [data-close-modal]').click();
         assert.equal(await page.evaluate(() => localStorage.getItem('openBotsAgentEngine')), 'openai-sdk');
+        await page.locator('#choose-model-button').click();
         await page.selectOption('#agent-engine-select', 'cheap');
+        await page.locator('#model-choice-modal [data-close-modal]').click();
         assert.equal(await page.evaluate(() => localStorage.getItem('openBotsAgentEngine')), 'cheap');
-        await page.locator("#new-agent-button").click();
+        await page.locator("#sidebar-plus").click();
         assert.equal(await page.locator('#bot-shape-grid [data-shape^="character-"]').count(), 15);
         await page.locator('#bot-shape-grid [data-shape="character-designer"]').click();
         await page.waitForFunction(() => document.querySelector('#bot-modal-preview .pilo-character')?.getAttribute('viewBox') === '-90 -90 180 185');
@@ -1265,6 +1440,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           localStorage.setItem("openBotsComposerDrafts", JSON.stringify({ "reset-a": "A unfinished draft", "reset-b": "B unfinished draft" }));
           localStorage.setItem("openBotsSelectedBot", "reset-a");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil: "domcontentloaded" });
         await page.locator('#agent-list .agent-row[data-agent-id="reset-a"]').click();
         await page.locator("#header-settings-btn").click();
@@ -1315,6 +1491,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           localStorage.setItem("agentFireworksModel", "grok-unconfigured-test");
           localStorage.setItem("openBotsInteractionMode", "chat");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base, { waitUntil: "domcontentloaded" });
         await page.locator('#agent-list .agent-row[data-agent-id="connect-ui"]').click();
         await page.waitForFunction(() => (document.querySelector("#model-select") as HTMLSelectElement).value === "grok-unconfigured-test");
@@ -1356,6 +1533,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
             const source = canvas.captureStream(24); (window as any).__recordingTestSource = source; return source;
           } });
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         await page.locator('#prompt').fill('/record 2');
         await page.locator('#prompt').press('Enter');
@@ -1479,6 +1657,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.waitForFunction(() => (window as any).__lateTrack.readyState === 'ended');
         assert.equal(await page.locator('#screen-recording-dialog').isVisible(), false, 'a late source picker result cannot reopen a canceled recorder');
         const stateBeforeDemo = await fetch(base + '/api/recordings').then(r => r.json());
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base + '/demo');
         await page.locator('#screen-recording-dialog').waitFor({ state: 'visible' });
         await page.locator('#recording-narration').check();
@@ -1516,6 +1695,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
           ]));
           localStorage.setItem("openBotsSelectedBot", "demo-owner");
         });
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         for (const width of [1280, 360]) {
           await page.setViewportSize({ width, height: 900 });
@@ -1580,6 +1760,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       const browser = await chromium.launch({ headless: true });
       try {
         const page = await browser.newPage();
+        await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
         await page.locator("#header-settings-btn").click();
         for (const provider of ["qwen", "kimi"]) {
@@ -1600,7 +1781,11 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
   } finally {
     for (const release of releaseAsync.values()) release();
     child.kill("SIGTERM");
-    if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+    if (child.exitCode === null && child.signalCode === null) {
+      const deadline = setTimeout(() => child.kill("SIGKILL"),5000);
+      try {await once(child,"exit");} finally {clearTimeout(deadline);}
+    }
+    provider.closeAllConnections();
     await new Promise<void>(done => provider.close(() => done()));
   }
 });

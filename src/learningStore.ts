@@ -1,5 +1,6 @@
 /** Per-bot durable learning KB: intents, mistakes, learnings, hypotheses. Local JSON only. */
 
+import { currentBrowserRequest } from "./browserIntent";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -420,7 +421,7 @@ export function distillLearningKb(state: LearningKbState, maxChars = MAX_DISTILL
   pushSection("Mistakes/corrections (apply user guidance)", state.mistakes, 4);
   pushSection("User rules", state.learnings.filter(e => e.source === "user_correction"), 4);
   pushSection("Intents/goals", state.intents, 4);
-  pushSection("What worked", state.learnings, 5);
+  pushSection("What worked", state.learnings.filter(e => e.source !== "user_correction"), 5);
   pushSection("Check next", state.hypotheses, 2);
 
   if (lines.length <= 1) return "";
@@ -434,7 +435,7 @@ export function distillLearningKb(state: LearningKbState, maxChars = MAX_DISTILL
   pushOnto(trimmed, "Mistakes/corrections (apply user guidance)", state.mistakes, 3);
   pushOnto(trimmed, "User rules", state.learnings.filter(e => e.source === "user_correction"), 3);
   pushOnto(trimmed, "Intents/goals", state.intents, 2);
-  pushOnto(trimmed, "What worked", state.learnings, 3);
+  pushOnto(trimmed, "What worked", state.learnings.filter(e => e.source !== "user_correction"), 3);
   pushOnto(trimmed, "Check next", state.hypotheses, 1);
   out = trimmed.join("\n");
   if (out.length > maxChars) {
@@ -466,6 +467,12 @@ const GOAL_PATTERN =
 const INCOMPLETE_OR_APOLOGY_SUMMARY_PATTERN =
   /\b(i should have saved|i got stuck describing|i haven['’]t (?:saved|published|completed|verified|created)|(?:upload|save|attach)(?: control)? (?:didn['’]?t|did not)|without (?:a |the )?(?:featured|hero) image|not (?:uploaded|attached|saved)|the editor is still blank|i can['’]t see the exact ['"“]?first step|i missed when you said|you['’]re right\s*[—\-]\s*the weak spot)\b/i;
 
+/** One-off corrections stay local. Only explicit standing preferences cross chats. */
+export function isStandingPreference(text: string): boolean {
+  return /\b(?:always|from now on|i prefer|whenever|every time|across (?:all )?(?:chats|bots))\b/i.test(currentBrowserRequest(text)) &&
+    PREFERENCE_RULE_PATTERN.test(currentBrowserRequest(text));
+}
+
 export function isUserCorrectionOrRule(text: string): boolean {
   const cleaned = sanitizeLearningText(text, 200);
   if (!cleaned) return false;
@@ -483,7 +490,7 @@ export function applyUserTurnInput(
   now?: Date
 ): LearningKbState {
   let next = state;
-  const task = sanitizeLearningText(rawTask, 200);
+  const task = sanitizeLearningText(currentBrowserRequest(rawTask), 200);
   if (!task) return state;
 
   const isCorrection = CORRECTION_PATTERN.test(task);

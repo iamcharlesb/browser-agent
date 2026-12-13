@@ -16,9 +16,25 @@ function limits() {
 }
 const refreshes = new Map<string, Promise<CodeIndex>>();
 const generated = new Set([...PROJECT_IGNORED_DIRS, '.test-dist', 'artifacts', 'downloads', 'logs', '.turbo', '.svelte-kit', '.parcel-cache', 'bower_components', 'target', 'site-packages', '.codex', '.agents', '.config', '.local']);
+
+/** Single source of truth for private/secret workspace paths blocked from model reads. */
+export function isPrivateWorkspacePath(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/').replace(/^\.\/+/, '');
+  const segments = normalized.split('/').filter(Boolean);
+  if (segments.some(seg =>
+    seg === '.env' ||
+    (/^\.env\./i.test(seg) && seg.toLowerCase() !== '.env.example') ||
+    seg.startsWith('.browser-agent-') ||
+    seg === '.pilo' ||
+    /\.(?:pem|key|p12|pfx)$/i.test(seg) ||
+    /^id_(?:rsa|ed25519|ecdsa|dsa)$/i.test(seg)
+  )) return true;
+  return normalized === '.git/config' || !projectPathAllowed(normalized);
+}
+
 function allowed(path: string) {
   return !path.split('/').some(part => generated.has(part.toLowerCase()) || part.startsWith('.browser-agent-')) &&
-    !/(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path) && !/\.(?:min\.[cm]?js|map)$/.test(path) && projectPathAllowed(path);
+    !/(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path) && !/\.(?:min\.[cm]?js|map)$/.test(path) && !isPrivateWorkspacePath(path);
 }
 async function inside(root: string, path: string) {
   const target = await realpath(resolve(root, path));

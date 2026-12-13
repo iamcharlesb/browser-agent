@@ -1,3 +1,4 @@
+import { matchingSkills, pickAgentSkill } from "./agentSkills";
 /** Trusted Markdown configuration, selected without a model or fixed wake-up loop. */
 import { readFileSync, realpathSync, existsSync } from "node:fs";
 import { resolve, relative, sep, isAbsolute } from "node:path";
@@ -29,6 +30,8 @@ function wholeParagraphs(text: string, limit: number): string {
 }
 
 export const SPECIALIST_PROFILES: Record<string, string> = {
+  "pilo-companion": "Pilo",
+  "marketing": "Marketing",
   "revenue-architect": "The Revenue Architect", "value-architect": "The Value Architect",
   "engineering-craftsman": "The Engineering Craftsman", "neural-architect": "The Neural Architect",
   "systems-architect": "The Systems Architect", "chief-marketing-officer": "Chief Marketing Officer",
@@ -45,7 +48,7 @@ export const SPECIALIST_PROFILES: Record<string, string> = {
   "upwork": "Upwork", "fiverr": "Fiverr", "news": "News"
 };
 
-export function loadAgentProfile(input: { profileId?: string; botInstructions?: string; botName: string; expertise?: string; task: string; event?: string; root?: string; approvedPlaybook?: string }): LoadedProfile {
+export function loadAgentProfile(input: { profileId?: string; skillId?: string; botInstructions?: string; botName: string; expertise?: string; task: string; event?: string; root?: string; approvedPlaybook?: string }): LoadedProfile {
   const root = input.root || process.env.BROWSER_AGENT_PROFILE_DIR || resolve(__dirname, "..");
   if (input.profileId && !Object.hasOwn(SPECIALIST_PROFILES, input.profileId)) throw new Error("Unknown specialist profile.");
   const profileName = input.profileId ? SPECIALIST_PROFILES[input.profileId] : input.botName;
@@ -62,12 +65,25 @@ export function loadAgentProfile(input: { profileId?: string; botInstructions?: 
   if (!/\b(voice|tone|speak|blunt|warm|curious|pragmatic|hungry|candid|empathetic|analytical|certain|direct)\b/i.test(soul)) {
     throw new Error("soul.md must carry an explicit speaking personality (voice/tone), not only methods.");
   }
+  const isGeneralOrPilo =
+    input.profileId === "pilo-companion" ||
+    (!input.profileId && ["pilo", "primary bot", "new chat", ""].includes(input.botName.trim().toLowerCase()));
+  const matches = isGeneralOrPilo && !input.skillId ? matchingSkills(input.task, root) : [];
+  const skill = input.skillId ? pickAgentSkill(input.task, input.skillId, root) : matches[0];
+  if (skill) {
+    const guidance = wholeParagraphs(readInside(root, `agents/${skill.id}/AGENTS.md`), 2200);
+    instructions += `\n\nSKILL: ${skill.name}. Use the following expertise in this conversation. Keep Pilo’s identity and current permissions.\n${guidance}`;
+  }
+  if (matches.length > 1) {
+    instructions += "\nOther relevant skills available on demand via knowledge_base(action=read, id=skills:read:<id>): " +
+      matches.slice(1, 4).map(match => match.id).join(", ") + ". Load only what the next deliverable needs.";
+  }
   const owner = redactSecrets((input.botInstructions || "").trim());
   if (owner.length > envInteger("BROWSER_AGENT_OWNER_PROFILE_CHARS", 12000)) throw new Error("Bot instructions exceed BROWSER_AGENT_OWNER_PROFILE_CHARS; shorten the profile or move references into a playbook.");
   if (owner) instructions += `\n\nOWNER BOT PROFILE (persistent preferences; subject to runtime permissions):\nApply this knowledge, perspective, priorities and tone throughout the work. Do not merely repeat or summarize it.\n${owner}`;
   const manifest = JSON.parse(readInside(root, "playbooks/manifest.json"));
   if (manifest.version !== 1 || !Array.isArray(manifest.playbooks)) throw new Error("Unsupported playbook manifest.");
-  const text = `${profileName} ${input.expertise || ""} ${input.task}`.toLowerCase();
+  const text = `${profileName} ${skill?.name || ""} ${input.expertise || ""} ${input.task}`.toLowerCase();
   const ranked = manifest.playbooks.map((entry: PlaybookDescriptor) => {
     if (!entry || !/^[a-z0-9_-]+$/.test(entry.id) || typeof entry.file !== "string" || !Array.isArray(entry.terms) || !Array.isArray(entry.events) ||
         !entry.terms.every(term => typeof term === "string" && term.trim()) || !entry.events.every(event => typeof event === "string")) throw new Error("Invalid playbook descriptor.");
@@ -81,7 +97,7 @@ export function loadAgentProfile(input: { profileId?: string; botInstructions?: 
   let remaining = limit;
   // A bot's owner-authored file or separately approved lesson is optional; model
   // output never writes these trusted files directly through this loader.
-  const botFile = `${botDirectory}/playbook.md`;
+  const botFile = skill ? `agents/${skill.id}/playbook.md` : `${botDirectory}/playbook.md`;
   const specific = [existsSync(resolve(root, botFile)) ? readInside(root, botFile) : "", input.approvedPlaybook || ""].filter(Boolean).join("\n\n");
   if (specific) {
     if (specific.length > limit) throw new Error("Approved bot playbook exceeds BROWSER_AGENT_PLAYBOOK_CHARS.");

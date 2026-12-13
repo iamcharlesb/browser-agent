@@ -4,8 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Pilo — Autonomous Bots &amp; Agents</title>
-<link rel="icon" type="image/png" href="./pilo-mascot.png" />
-<link rel="apple-touch-icon" href="./pilo-mascot.png" />
+<link rel="icon" type="image/png" href="./pilo-dock-icon-v4.png" />
+<link rel="apple-touch-icon" href="./pilo-dock-icon-v4.png" />
 <link rel="preload" href="./fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
 <style>
 @font-face { font-family: "Inter"; src: url("./fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
@@ -270,7 +270,7 @@ button { color: inherit; }
 .agent-row.drop-before { box-shadow: inset 0 2px 0 var(--brand); }
 .agent-row.drop-after { box-shadow: inset 0 -2px 0 var(--brand); }
 .agent-row .agent-delete {
-  opacity: 0;
+  opacity: 1;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -1212,7 +1212,7 @@ dialog::backdrop {
   transition: grid-template-columns 0.2s ease;
 }
 #workspace.has-browser {
-  grid-template-columns: var(--chat-width, 38%) minmax(280px, 1fr);
+  grid-template-columns: clamp(360px, var(--chat-width, 33%), calc(100% - 340px)) minmax(0, 1fr);
 }
 #workspace.empty {
   grid-template-columns: 1fr;
@@ -1655,7 +1655,13 @@ dialog::backdrop {
   display: flex;
   justify-content: flex-end;
   gap: 4px;
-  margin-top: 4px;
+  margin-top: 3px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.message.user:hover .user-msg-actions,
+.message.user:focus-within .user-msg-actions {
+  opacity: 1;
 }
 .user-edit-btn {
   display: inline-flex;
@@ -1749,20 +1755,51 @@ dialog::backdrop {
   font-size: var(--font-size-body);
 }
 .message.user .bubble {
-  background: #f1f3f6;
+  background: #f3f4f6;
   color: var(--text);
-  border-color: #e7eaf0;
-  border-bottom-right-radius: 5px;
-  padding: 10px 15px;
+  border-color: #eaecf0;
+  border-radius: 18px;
+  border-bottom-right-radius: 6px;
+  padding: 10px 16px;
 }
 .message.agent .bubble {
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  padding: 6px 0 2px;
+  padding: 2px 0 4px;
   font-size: var(--font-size-body);
-  line-height: 1.7;
+  line-height: 1.65;
+}
+.message.agent:has(.step-details) {
+  margin-bottom: -6px;
+}
+.message.agent:has(.step-details) .message-label {
+  display: none;
+}
+.message.agent .msg-feedback {
+  margin-top: 6px;
+  gap: 2px;
+  opacity: 0.72;
+  transition: opacity 0.14s ease;
+}
+.message.agent:hover .msg-feedback,
+.message.agent:focus-within .msg-feedback {
+  opacity: 1;
+}
+.message.agent .msg-feedback button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  box-shadow: none;
+}
+.message.agent .msg-feedback button:hover {
+  background: #f1f5f9;
+  border-color: transparent;
+  color: #0f172a;
 }
 .run-presence {
   display: flex;
@@ -1823,43 +1860,53 @@ dialog::backdrop {
 }
 .step-details summary {
   list-style: none;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 7px;
+  max-width: 100%;
+  padding: 3px 10px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid #eceef2;
+  background: #f8fafc;
   cursor: pointer;
   user-select: none;
-  font-size: var(--font-size-label);
+  font-size: 12.5px;
   font-weight: 500;
-  min-height: 28px;
+  min-height: 26px;
+  color: #64748b;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.step-details summary:hover {
+  background: #f1f5f9;
+  color: #0f172a;
 }
 .step-details summary::-webkit-details-marker {
   display: none;
 }
 .step-summary-left {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  flex: 1;
 }
 .step-summary-latest {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-secondary);
+  color: #64748b;
 }
 .step-chevron {
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   display: grid;
   place-items: center;
-  font-size: 18px;
-  color: var(--muted);
+  font-size: 14px;
+  color: #94a3b8;
   flex: 0 0 auto;
 }
-.step-chevron::before { content: "+"; }
-.step-details[open] .step-chevron::before { content: "−"; }
+.step-chevron::before { content: "›"; }
+.step-details[open] .step-chevron::before { content: "⌄"; }
 .step-details summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 4px; }
 .step-items-list {
   margin-top: 6px;
@@ -2044,32 +2091,42 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px 0;
-  background: #f1f3f6;
-  border-bottom: 1px solid var(--border);
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
   overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+  flex: 0 1 auto;
 }
+.browser-tabs[hidden] { display: none !important; }
+.browser-tabs::-webkit-scrollbar { display: none; }
+.workspace-pane-bar:has(#browser-tabs:not([hidden])) #pane-tab-browser { display: none; }
+#app:not(.browser-focus) #workspace-pane-bar .pane-tab:not([aria-selected="true"]) { display: none; }
+#browser-panel:not(.utility-mode):not(.terminal-mode) .workspace-pane-bar:has(#browser-tabs:not([hidden])) .pane-tablist,
+#app:not(.browser-focus):has(#browser-panel:not(.utility-mode):not(.terminal-mode)) #topbar #workspace-pane-bar:has(#browser-tabs:not([hidden])) .pane-tablist { display: none; }
 .browser-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 180px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 8px 8px 0 0;
+  max-width: 190px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
   border: 1px solid transparent;
-  border-bottom: 0;
-  background: rgba(255, 255, 255, 0.55);
-  color: var(--text-secondary);
-  font-size: 11.5px;
+  background: transparent;
+  color: #475569;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
 }
+.browser-tab:hover { background: #eff2f6; color: #0f172a; }
 .browser-tab.active {
-  background: #f8f9fb;
-  border-color: var(--border);
-  color: var(--text);
+  background: #e9edf2;
+  border-color: transparent;
+  color: #0f172a;
   font-weight: 600;
 }
 .browser-tab-favicon {
@@ -2410,22 +2467,8 @@ dialog::backdrop {
 .attachment-menu { position: absolute; bottom: calc(100% + 8px); left: 0; min-width: 190px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface, #fff); box-shadow: var(--shadow-lg); z-index: 60; }
 .attachment-menu button { display: block; width: 100%; border: 0; border-radius: 8px; background: transparent; padding: 9px 12px; text-align: left; cursor: pointer; white-space: nowrap; font-size: 13px; }
 .attachment-menu button:hover, .attachment-menu button:focus-visible { background: var(--blue-soft); }
-#attach-button,
-#schedule-button,
-#learn-mode-button {
-  background: transparent;
-  padding: 0;
-}
-#attach-button:hover,
-#schedule-button:hover,
-#learn-mode-button:hover {
-  background: #f1f3f7;
-}
-/* Label is decorative only (no expand-on-hover); hide so grid centering
-   isn't thrown off by a second row that still has line-height. */
-#learn-mode-button .composer-action-label {
-  display: none;
-}
+#attach-button { background: transparent; padding: 0; }
+#attach-button:hover { background: #f1f3f7; }
 .composer-action.auto-approve-active {
   background: rgba(202, 138, 4, 0.18);
   color: #b45309;
@@ -2858,10 +2901,8 @@ dialog::backdrop {
   font-size: 12px;
 }
 #browser-panel.terminal-mode #browser-viewport,
-#browser-panel.terminal-mode #browser-tabs,
 #browser-panel.terminal-mode #browser-footer,
 #browser-panel.artifact-mode #browser-viewport,
-#browser-panel.artifact-mode #browser-tabs,
 #browser-panel.artifact-mode #browser-footer,
 #browser-panel.artifact-mode #terminal-view {
   display: none !important;
@@ -2880,7 +2921,6 @@ dialog::backdrop {
   display: flex;
 }
 #browser-panel.utility-mode #browser-viewport,
-#browser-panel.utility-mode #browser-tabs,
 #browser-panel.utility-mode .browser-toolbar,
 #browser-panel.utility-mode #browser-footer,
 #browser-panel.utility-mode #terminal-view,
@@ -2891,16 +2931,16 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 42px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--border);
-  background: #fff;
+  border-bottom: 1px solid #eceef2;
+  background: #fafafa;
   flex: 0 0 auto;
 }
 .pane-tablist {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
@@ -2913,27 +2953,26 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 11px;
   border: 0;
+  border-radius: 999px;
   background: transparent;
   color: #475569;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
 }
-.pane-tab:hover { color: #0f172a; }
+.pane-tab:hover { background: #eff2f6; color: #0f172a; }
 .pane-tab[aria-selected="true"] {
+  background: #e9edf2;
   color: #0f172a;
+  font-weight: 600;
 }
-.pane-tab[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 6px 0;
-  border-block-end: 2px solid #2563eb;
-}
-.pane-tab svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.pane-tab svg { width: 14px; height: 14px; flex: 0 0 auto; }
 .pane-bar-btn {
   width: 28px;
   height: 28px;
@@ -2964,15 +3003,20 @@ dialog::backdrop {
 .utility-tabpanel { flex: 1; min-height: 0; overflow-y: auto; }
 .utility-tabpanel[hidden] { display: none !important; }
 .utility-panel-inner { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+#pane-launcher-view .utility-panel-inner { max-width: 560px; width: 100%; margin: 20px auto 32px; gap: 14px; }
 .launcher-search-wrap {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
-  border: 1.5px solid #93c5fd;
+  padding: 10px 16px;
+  border: 1.5px solid #cbd5e1;
   border-radius: 999px;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.launcher-search-wrap:focus-within {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
 }
 .launcher-search-wrap svg { width: 16px; height: 16px; color: #64748b; flex: 0 0 auto; }
 .launcher-search-input {
@@ -2990,7 +3034,7 @@ dialog::backdrop {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 9px 12px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -3000,10 +3044,32 @@ dialog::backdrop {
   text-align: left;
   cursor: pointer;
 }
-.launcher-item:hover, .launcher-item:focus-visible { background: #f8fafc; outline: none; }
+.launcher-item:hover, .launcher-item:focus-visible, .launcher-item.active { background: #f1f5f9; outline: none; }
 .launcher-item svg { width: 16px; height: 16px; color: #475569; flex: 0 0 auto; }
 .launcher-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launcher-item-meta { font-size: 12px; color: #64748b; }
+.launcher-sub-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.4px solid #94a3b8;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  flex: 0 0 auto;
+}
+.launcher-sub-icon.ok { border-color: #94a3b8; color: #475569; }
+.launcher-term-icon {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  width: 16px;
+  text-align: center;
+  flex: 0 0 auto;
+}
 .launcher-section-head {
   display: flex;
   align-items: center;
@@ -4194,8 +4260,8 @@ dialog.modal-dialog::backdrop {
 #bot-welcome h2 { font-size: clamp(22px, 2.2vw, 30px); line-height: 1.25; letter-spacing: -.025em; font-weight: 600; margin: 0 0 12px; }
 #bot-welcome .bot-welcome-description { max-width: 450px; margin: 0 auto; font-size: 14px; line-height: 1.6; color: #64748b; }
 
-#app-back-btn:disabled { opacity: .3; cursor: default; }
-#app-back-btn:not(:disabled):hover { background: var(--blue-soft); color: var(--blue); }
+#app-back-btn:disabled, #app-forward-btn:disabled { opacity: .3; cursor: default; }
+#app-back-btn:not(:disabled):hover, #app-forward-btn:not(:disabled):hover { background: var(--blue-soft); color: var(--blue); }
 
 /* Home: four focused starting points; the complete catalog is one click away. */
 #welcome { font-family: var(--font-ui); }
@@ -4354,23 +4420,1154 @@ dialog.modal-dialog::backdrop {
 #huddle-save:disabled { opacity:.4; cursor:not-allowed; }
 @media (max-width:430px) { .huddle-modal-header { padding:20px 18px 16px; } .huddle-modal-body { padding:0 18px 16px; } .huddle-modal-footer { padding:14px 18px 18px; } .huddle-choice-role { max-width:200px; } }
 
+/* ==========================================================================
+   Codex / Dot-inspired Pilo UX Shell, Companion Agent & Army Bots Army
+   ========================================================================== */
+:root {
+  --codex-rail-bg: #f7f7f6;
+  --codex-sidebar-bg: #f8f8f7;
+  --codex-surface: #ffffff;
+  --codex-pill-bg: #f1f1f2;
+  --codex-pill-hover: #ebebec;
+  --codex-pill-active: #e9e9eb;
+  --codex-border: rgba(15, 23, 42, 0.08);
+  --codex-ink: #18181b;
+  --codex-muted: #71717a;
+  --codex-sky: #38bdf8;
+  --codex-sky-strong: #0ea5e9;
+  --codex-sky-soft: #93c5fd;
+}
+
+body {
+  background: var(--codex-surface);
+  color: var(--codex-ink);
+}
+
+#app {
+  grid-template-columns: 52px var(--sidebar-width, 260px) minmax(0, 1fr);
+  background: var(--codex-surface);
+}
+#app:not(.sidebar-collapsed) {
+  grid-template-columns: 52px var(--sidebar-width, 260px) minmax(0, 1fr);
+}
+#app.sidebar-collapsed {
+  grid-template-columns: 52px 68px minmax(0, 1fr);
+}
+
+/* Full-browser focus must override the later three-column rail layout. */
+#app.browser-focus, #app.browser-focus:not(.sidebar-collapsed), #app.browser-focus.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
+#app.browser-focus #app-rail, #app.browser-focus #sidebar { display: none; }
+#app.browser-focus #main { grid-column: 1; }
+.pane-tablist { scrollbar-width: thin; }
+.pane-tablist::-webkit-scrollbar { display: block; height: 3px; }
+.pane-tablist::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+#browser-panel { container-type: inline-size; }
+@container (max-width: 520px) {
+  .pane-tab { padding: 0 8px; font-size: 12px; gap: 4px; }
+  .workspace-pane-bar { padding: 0 6px; gap: 3px; }
+  .pane-bar-spacer { display: none; }
+}
+
+/* Slim Left Icon Rail (Codex-style) */
+#app-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 14px;
+  background: var(--codex-rail-bg);
+  border-right: 1px solid var(--codex-border);
+  min-block-size: 0;
+  z-index: 5;
+  user-select: none;
+}
+.desktop-mac #app-rail {
+  padding-top: 46px;
+}
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.rail-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #71717a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  position: relative;
+  transition: background 140ms ease, color 140ms ease;
+}
+.rail-btn:hover {
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--codex-ink);
+}
+.rail-btn.active,
+.rail-btn[aria-current="page"] {
+  background: rgba(24, 24, 27, 0.08);
+  color: var(--codex-ink);
+}
+.rail-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.rail-btn:focus-visible {
+  outline: 2px solid var(--codex-sky-strong);
+  outline-offset: 2px;
+}
+.rail-divider {
+  width: 20px;
+  height: 1px;
+  background: var(--codex-border);
+  margin: 4px 0;
+}
+.rail-usage-ring {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: #a1a1aa;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  padding: 0;
+}
+.rail-usage-ring:hover {
+  color: var(--codex-ink);
+  background: rgba(24, 24, 27, 0.05);
+}
+.rail-profile-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(24, 24, 27, 0.12);
+  background: #ffffff;
+  color: #3f3f46;
+  font-size: 11px;
+  font-weight: 650;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.rail-profile-btn:hover {
+  border-color: rgba(24, 24, 27, 0.28);
+  background: #f4f4f5;
+}
+
+/* Warm Alabaster Codex Sidebar */
+#sidebar {
+  background: var(--codex-sidebar-bg);
+  border-right: 1px solid var(--codex-border);
+  padding: 12px 10px 10px;
+  gap: 2px;
+}
+.desktop-mac #sidebar {
+  padding-top: 44px;
+}
+#sidebar .sidebar-header {
+  padding: 2px 6px 10px;
+}
+#sidebar .brand-lockup {
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--codex-ink);
+}
+#sidebar .brand-mark {
+  width: 20px;
+  height: 20px;
+}
+.brand-chevron {
+  width: 13px;
+  height: 13px;
+  color: var(--codex-muted);
+  flex: 0 0 auto;
+}
+#sidebar .sidebar-tools {
+  gap: 2px;
+}
+#sidebar .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--codex-muted);
+}
+#sidebar .icon-button:hover {
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--codex-ink);
+}
+
+/* Compact Codex-style New Chat & Companion Agent Row */
+#new-agent-button {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  gap: 9px;
+  margin-bottom: 2px;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--codex-ink);
+}
+#new-agent-button .agent-avatar {
+  width: 18px !important;
+  height: 18px !important;
+  flex: 0 0 18px !important;
+  background: transparent !important;
+  color: var(--codex-muted);
+  border-radius: 4px;
+}
+#new-agent-button .agent-subtitle {
+  display: none;
+}
+#new-agent-button.active {
+  background: transparent;
+}
+#new-agent-button:hover {
+  background: var(--codex-pill-hover);
+}
+
+/* Primary Companion Agent ("Pilo" / Dot-style row) */
+#pilo-companion-row {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--codex-ink);
+  transition: background 140ms ease;
+}
+#pilo-companion-row:hover {
+  background: var(--codex-pill-hover);
+}
+#pilo-companion-row.active {
+  background: var(--codex-pill-active);
+  font-weight: 600;
+}
+.companion-mini-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  display: grid;
+  place-items: center;
+}
+.companion-row-name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.companion-badge {
+  flex: 0 0 auto;
+  min-inline-size: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #d4d4d8;
+  color: #27272a;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-grid;
+  place-items: center;
+}
+.companion-badge[hidden] {
+  display: none;
+}
+
+/* Scrollable Sidebar Body: Huddles -> Army Bots Army -> Recents */
+#sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 10px;
+}
+
+.sidebar-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 12px 10px 4px;
+}
+.sidebar-section-header .sidebar-section-label {
+  padding: 0 !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+  color: var(--codex-muted);
+}
+.sidebar-section-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--codex-muted);
+  background: rgba(24, 24, 27, 0.06);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+/* Retained Huddle Section */
+#huddle-section-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#new-huddle-button {
+  min-height: 32px;
+  margin: 0 0 2px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--codex-ink);
+  gap: 9px;
+}
+#new-huddle-button .agent-avatar {
+  width: 20px !important;
+  height: 20px !important;
+  flex: 0 0 20px !important;
+  border-radius: 6px;
+  background: #e0f2fe !important;
+  color: #0284c7;
+}
+#new-huddle-button .agent-avatar svg {
+  width: 13px;
+  height: 13px;
+}
+#new-huddle-button .agent-subtitle {
+  display: none;
+}
+#new-huddle-button:hover {
+  background: var(--codex-pill-hover);
+}
+#huddle-list {
+  margin-top: 0 !important;
+  border-top: 0 !important;
+  padding-top: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.huddle-list-empty {
+  margin: 2px 10px 6px !important;
+  color: #8b8b94 !important;
+  font-size: 11.5px !important;
+  line-height: 1.4;
+}
+
+/* Army Bots Army Section (Below Huddles) */
+#army-bots-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--codex-border);
+}
+#army-bots-section .agent-list {
+  flex: 0 0 auto;
+  overflow: visible;
+  gap: 2px;
+}
+#army-bots-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.army-bot-item {
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 13px;
+  color: #27272a;
+  min-height: 32px;
+  transition: background 120ms ease;
+}
+.army-bot-item:hover {
+  background: var(--codex-pill-hover);
+}
+.army-bot-item.active {
+  background: var(--codex-pill-active);
+  font-weight: 600;
+}
+.army-bot-item-avatar {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(24, 24, 27, 0.05);
+}
+.army-bot-item-avatar img,
+.army-bot-item-avatar svg {
+  width: 20px;
+  height: 20px;
+  object-fit: cover;
+  display: block;
+}
+.army-bot-item-avatar .bot {
+  --size: 18px;
+}
+.army-bot-item-copy {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+.army-bot-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.army-bot-item-role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--codex-muted);
+  line-height: 1.25;
+}
+.army-bot-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #18181b;
+  flex: 0 0 auto;
+}
+.army-bot-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.8px solid #d4d4d8;
+  border-top-color: #3f3f46;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  animation: codex-spin 0.85s linear infinite;
+}
+@keyframes codex-spin {
+  to { transform: rotate(360deg); }
+}
+.army-show-more-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 10px 6px 39px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--codex-muted);
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+.army-show-more-btn:hover {
+  color: var(--codex-ink);
+  background: var(--codex-pill-hover);
+}
+
+/* Recents Section (Codex bottom sidebar list) */
+#recents-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--codex-border);
+}
+.recent-item {
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 12.5px;
+  color: #3f3f46;
+  min-height: 30px;
+  transition: background 120ms ease, color 120ms ease;
+}
+.recent-item:hover {
+  background: var(--codex-pill-hover);
+  color: var(--codex-ink);
+}
+.recent-item.active {
+  background: var(--codex-pill-active);
+  color: var(--codex-ink);
+  font-weight: 550;
+}
+.recent-item-title {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Keep collapsed sidebar clean & preserve 38px saved role avatars */
+#app.sidebar-collapsed .brand-chevron,
+#app.sidebar-collapsed .companion-row-name,
+#app.sidebar-collapsed .companion-badge,
+#app.sidebar-collapsed .sidebar-section-header,
+#app.sidebar-collapsed .army-bot-item-copy,
+#app.sidebar-collapsed .army-bot-status-dot,
+#app.sidebar-collapsed .army-show-more-btn,
+#app.sidebar-collapsed #recents-section,
+#app.sidebar-collapsed #army-bots-catalog {
+  display: none !important;
+}
+#app.sidebar-collapsed #pilo-companion-row {
+  justify-content: center;
+  padding: 8px;
+  width: 46px;
+  min-height: 44px;
+}
+#app.sidebar-collapsed #sidebar-scroll {
+  align-items: center;
+  width: 100%;
+}
+#app.sidebar-collapsed #army-bots-section {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+  align-items: center;
+  width: 100%;
+}
+#app.sidebar-collapsed #huddle-section-wrap {
+  align-items: center;
+  width: 100%;
+}
+
+/* Minimal Airy Codex Topbar */
+#topbar {
+  background: rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid transparent;
+  padding: 8px 14px;
+  min-height: 46px;
+}
+#topbar .header-pill-btn {
+  border-color: transparent;
+  background: transparent;
+  color: #52525b;
+  border-radius: 8px;
+}
+#topbar .header-pill-btn:hover {
+  background: rgba(24, 24, 27, 0.06);
+  color: var(--codex-ink);
+}
+#topbar .topbar-segmented {
+  background: transparent;
+  border-color: transparent;
+  gap: 2px;
+}
+#topbar #agent-chip {
+  opacity: 0.92;
+}
+#workspace.empty ~ #topbar #agent-chip,
+#app.companion-home #agent-chip {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   Dot-Inspired Pilo Companion Agent Canvas (Inside #welcome)
+   ========================================================================== */
+#welcome {
+  background: var(--codex-surface);
+  padding: 20px 24px 24px !important;
+  align-items: center;
+}
+#welcome:not(.catalog-open) {
+  justify-content: flex-start !important;
+  padding-top: 28px !important;
+}
+#welcome:not(.catalog-open) .welcome-heading {
+  display: none;
+}
+#welcome:not(.catalog-open) .home-categories {
+  width: min(100%, 560px);
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px auto 0;
+}
+#welcome:not(.catalog-open) .home-categories .catalog-filter-btn {
+  flex-direction: row;
+  min-width: 0;
+  height: 30px;
+  padding: 0 11px;
+  gap: 6px;
+  border: 1px solid var(--codex-border);
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  color: #52525b;
+}
+#welcome:not(.catalog-open) .home-categories .catalog-filter-btn:hover {
+  background: var(--codex-pill-bg);
+  color: var(--codex-ink);
+  border-color: rgba(24, 24, 27, 0.16);
+}
+#welcome:not(.catalog-open) .home-categories .category-icon {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+#welcome:not(.catalog-open) .home-categories .category-icon svg {
+  width: 15px;
+  height: 15px;
+}
+#welcome.catalog-open .home-categories .category-icon {
+  width: 16px;
+  height: 16px;
+}
+#welcome.catalog-open .home-categories .category-icon svg {
+  width: 13px;
+  height: 13px;
+}
+#welcome.catalog-open #companion-stage {
+  display: none;
+}
+
+#companion-stage {
+  width: min(100%, 560px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding-top: 8px;
+}
+
+/* Floating Animated Cloud/Blob Character (Dot-inspired Pilo) */
+.companion-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  margin-bottom: 6px;
+}
+.companion-avatar-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.companion-blob {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 12px 22px rgba(148, 163, 184, 0.28));
+  animation: companion-float 4.2s ease-in-out infinite;
+}
+.companion-blob.is-thinking {
+  animation: companion-think 1.9s ease-in-out infinite;
+}
+.companion-blob svg {
+  width: 68px;
+  height: 68px;
+  display: block;
+}
+.companion-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: companion-blink 4.6s ease-in-out infinite;
+}
+@keyframes companion-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes companion-think {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.04); }
+}
+@keyframes companion-blink {
+  0%, 44%, 48%, 100% { transform: scaleY(1); }
+  46% { transform: scaleY(0.12); }
+}
+
+.companion-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.companion-name-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--codex-ink);
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.companion-name-btn:hover {
+  background: var(--codex-pill-bg);
+}
+.companion-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--codex-muted);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.companion-status-pill.is-thinking {
+  color: #52525b;
+  background: #f4f4f5;
+  border-color: rgba(24, 24, 27, 0.06);
+}
+.companion-status-pill.is-thinking::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--codex-sky-strong);
+  animation: companion-pulse 1.2s ease-in-out infinite;
+}
+@keyframes companion-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+.companion-timestamp {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #a1a1aa;
+  margin: 4px 0 2px;
+}
+
+/* Conversational Dot-style Greeting Bubbles */
+.companion-bubbles {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.companion-bubble {
+  max-width: 92%;
+  padding: 11px 16px;
+  border-radius: 18px;
+  background: var(--codex-pill-bg);
+  color: var(--codex-ink);
+  font-size: 14px;
+  line-height: 1.48;
+  letter-spacing: -0.005em;
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
+}
+.companion-bubble-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.companion-rename-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  width: 100%;
+}
+.companion-rename-input {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(24, 24, 27, 0.14);
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: 13px;
+  color: var(--codex-ink);
+  width: 180px;
+}
+.companion-rename-input:focus-visible {
+  outline: 2px solid var(--codex-sky-strong);
+  outline-offset: 2px;
+}
+.companion-rename-save {
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--codex-ink);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.companion-rename-save:hover {
+  background: #27272a;
+}
+.companion-quick-actions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.companion-chip {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--codex-border);
+  background: #ffffff;
+  color: #3f3f46;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+.companion-chip:hover {
+  background: var(--codex-pill-bg);
+  border-color: rgba(24, 24, 27, 0.16);
+  color: var(--codex-ink);
+}
+
+/* Active Companion Chat Header (pinned subtly above messages when chatting with companion) */
+#companion-chat-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 16px 8px;
+  flex: 0 0 auto;
+}
+#companion-chat-header .companion-blob {
+  width: 56px;
+  height: 56px;
+}
+#companion-chat-header .companion-blob svg {
+  width: 54px;
+  height: 54px;
+}
+
+/* Codex Floating Pill Composer */
+#composer-wrap {
+  padding: 8px 20px 18px !important;
+  background: linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 28%);
+}
+#composer-form {
+  width: min(100%, 660px);
+  margin: 0 auto;
+}
+#composer {
+  border-radius: 26px !important;
+  border: 1px solid rgba(24, 24, 27, 0.11) !important;
+  background: #ffffff !important;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.045) !important;
+  padding: 8px 10px !important;
+  container-type: inline-size;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+#composer:focus-within {
+  border-color: rgba(14, 165, 233, 0.45) !important;
+  box-shadow: 0 6px 24px rgba(14, 165, 233, 0.08) !important;
+}
+#composer textarea#prompt {
+  padding: 4px 6px !important;
+  font-size: 14px !important;
+  line-height: 1.45 !important;
+}
+#composer .composer-toolbar {
+  padding-top: 4px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+@container (max-width: 380px) {
+  .composer-toolbar .composer-engine-wrap { min-width: 0; flex: 1 1 90px; }
+  .composer-toolbar .header-engine-select { max-width: 100%; }
+}
+#composer #send-button {
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 50% !important;
+  background: var(--codex-sky-soft) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  transition: background 140ms ease, transform 120ms ease;
+}
+#composer #send-button:hover:not(:disabled) {
+  background: var(--codex-sky-strong) !important;
+}
+#composer:has(textarea:not(:placeholder-shown)) #send-button {
+  background: var(--codex-sky) !important;
+}
+#composer #voice-button {
+  color: #71717a;
+  border-radius: 50%;
+}
+#composer #voice-button:hover {
+  background: var(--codex-pill-bg);
+  color: var(--codex-ink);
+}
+
+/* Mobile responsiveness: hide rail below 760px so narrow viewports never overflow */
+@media (max-width: 760px) {
+  #app-rail {
+    display: none !important;
+  }
+  #app,
+  #app.sidebar-collapsed,
+  #app:not(.sidebar-collapsed) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .companion-blob,
+  .companion-eye,
+  .companion-status-pill.is-thinking::before,
+  .army-bot-spinner {
+    animation: none !important;
+  }
+}
+
+
+/* One compact browser toolbar; pane sizing stays in the shared pane header. */
+#browser-panel .browser-toolbar { display:flex; align-items:center; height:44px; min-height:44px; padding:6px 10px; gap:6px; background:#fff; border-bottom:1px solid #eceef2; }
+#browser-panel .browser-toolbar .browser-address { flex:1 1 0; width:auto; min-width:0; height:32px; padding:0 14px; background:#f1f3f4; border:1.5px solid transparent; border-radius:999px; font-size:13px; color:#0f172a; transition:background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease; }
+#browser-panel .browser-toolbar .browser-address:focus { background:#fff; border-color:#60a5fa; box-shadow:0 0 0 3px rgba(59, 130, 246, 0.14); outline:none; }
+#browser-panel .browser-toolbar .browser-nav-btn { flex:0 0 28px; width:28px; height:28px; border-radius:999px; }
+#browser-panel .browser-toolbar .browser-go { flex:0 0 auto; height:28px; padding:0 10px; border-radius:999px; font-size:11.5px; border:1px solid #e2e8f0; background:#fff; color:#475569; }
+#browser-panel .browser-toolbar #browser-new-tab { display:none; }
+#browser-panel .browser-toolbar #browser-expand-btn,
+#browser-panel .browser-toolbar #browser-collapse-btn,
+#browser-panel .browser-toolbar #browser-chrome-toggle { display:none; }
+@container (max-width: 480px) {
+  .workspace-pane-bar .pane-tab { width:32px; min-width:32px; justify-content:center; padding:0 6px; }
+  .workspace-pane-bar .pane-tab:not([aria-selected="true"]) span { display:none; }
+  .workspace-pane-bar .pane-tab[aria-selected="true"] { width:auto; padding:0 8px; }
+  .workspace-pane-bar .pane-tablist { flex:1 1 auto; }
+}
+
+/* A single sidebar contains workspace navigation and conversations. */
+#app, #app:not(.sidebar-collapsed) { grid-template-columns:var(--sidebar-width,248px) minmax(0,1fr); }
+#app.sidebar-collapsed { grid-template-columns:56px minmax(0,1fr); }
+#app #main { grid-column:2; }
+#app.browser-focus, #app.browser-focus:not(.sidebar-collapsed), #app.browser-focus.sidebar-collapsed { grid-template-columns:minmax(0,1fr); }
+#app.browser-focus #main { grid-column:1; }
+#sidebar #app-rail { flex:0 0 auto; height:auto; display:block; padding:0 0 6px; border:0; border-bottom:1px solid var(--codex-border); background:transparent; margin:0 0 4px; }
+#sidebar #app-rail .rail-group { align-items:stretch; gap:1px; }
+#sidebar #app-rail .rail-btn { display:flex; width:100%; height:30px; min-height:30px; gap:9px; padding:4px 8px; justify-content:flex-start; border-radius:7px; font-size:12px; text-align:left; }
+#sidebar #app-rail .rail-btn svg { width:16px; height:16px; flex:0 0 16px; }
+#sidebar #app-rail #rail-home-btn, #sidebar #app-rail #rail-huddle-btn,
+#sidebar #app-rail .rail-divider, #sidebar #app-rail .rail-group:last-child { display:none; }
+#sidebar .sidebar-header { padding:2px 4px 6px; }
+#sidebar #new-agent-button, #sidebar #pilo-companion-row, #sidebar #new-huddle-button { min-height:32px; padding:5px 8px; margin:0; gap:8px; }
+#sidebar .sidebar-section-header { padding:7px 8px 3px; }
+#sidebar #huddle-section-wrap, #sidebar #army-bots-section, #sidebar #recents-section { flex:0 0 auto; }
+#sidebar #army-bots-section { margin-top:2px; padding-top:4px; }
+#sidebar .huddle-list-empty { margin:0 8px 4px!important; font-size:11px!important; }
+#sidebar .connect-apps { padding-top:8px; gap:6px; }
+#app.sidebar-collapsed #sidebar #app-rail .rail-label { display:none; }
+#app.sidebar-collapsed #sidebar #app-rail .rail-btn { width:36px; justify-content:center; padding:4px; }
+@media(max-width:760px) {
+ #app, #app.sidebar-collapsed, #app:not(.sidebar-collapsed) { grid-template-columns:minmax(0,1fr)!important; }
+ #app #main { grid-column:1; }
+ #sidebar #app-rail { display:block!important; }
+}
+
+#sidebar .sidebar-header #new-agent-button { display:inline-flex; justify-content:center; align-items:center; width:28px; min-width:28px; height:28px; min-height:28px; padding:4px; margin:0; gap:0; border-radius:7px; background:transparent; }
+#sidebar .sidebar-header #new-agent-button .agent-copy { display:none; }
+#sidebar .sidebar-header #new-agent-button .agent-avatar { width:18px!important; min-width:18px; height:18px!important; flex:0 0 18px!important; margin:0; background:transparent!important; }
+#sidebar .sidebar-header #new-agent-button:hover { background:var(--codex-pill-hover); }
+
+/* Compact navigation and one consistent expanded workspace header. */
+#sidebar .agent-delete, #sidebar .catalog-remove { opacity:1; flex:0 0 24px; width:24px; height:24px; padding:3px; border:0; border-radius:5px; color:var(--muted); background:transparent; cursor:pointer; }
+#sidebar .catalog-remove:hover, #sidebar .agent-delete:hover { color:var(--red); background:#fee2e2; }
+#sidebar .army-bot-item-copy { flex:1; min-width:0; }
+#app.browser-focus #topbar .topbar-left, #app.browser-focus #topbar .topbar-segmented, #app.browser-focus #header-new-btn { display:none; }
+#topbar #workspace-pane-bar { display:flex; flex:1 1 auto; min-width:0; height:42px; min-height:42px; padding:0 8px; border:0; border-left:1px solid #eceef2; margin-left:10px; background:transparent; -webkit-app-region:no-drag; }
+#app.browser-focus #topbar #workspace-pane-bar { border-left:0; margin-left:0; }
+#app.browser-focus #topbar .pane-tab span { display:inline; }
+#tasks-overview { display:none; }
+#workspace.tasks-open { display:block; overflow:auto; }
+#workspace.tasks-open > #conversation, #workspace.tasks-open > #browser-panel { display:none; }
+#workspace.tasks-open > #tasks-overview { display:block; max-width:1200px; padding:28px; margin:auto; }
+.tasks-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px; }
+.tasks-heading h1 { margin:0 0 6px; font-size:24px; }
+.tasks-heading p, .tasks-empty { color:var(--muted); }
+#tasks-table-content { overflow-x:auto; }
+.tasks-table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; }
+.tasks-table th, .tasks-table td { padding:12px; border-bottom:1px solid var(--border); vertical-align:top; }
+.tasks-table td:first-child { min-width:220px; max-width:480px; white-space:normal; overflow-wrap:anywhere; }
+#tasks-permissions { margin-top:24px; font-size:13px; }
+#model-choice-modal { width:min(92vw,420px); }
+#model-choice-modal label { display:block; margin:16px 0 7px; font-size:13px; color:var(--muted); }
+#model-choice-modal #composer-reasoning-select, #model-choice-modal #composer-model-select, #model-choice-modal #agent-engine-select { position:static; opacity:1; width:100%; height:38px; padding:8px; border:1px solid var(--border); border-radius:8px; appearance:auto; }
+.model-choice-note { font-size:12px; color:var(--muted); margin-top:18px; }
+
+
+#workspace-nav-group { width:100%; }
+#workspace-nav-toggle { display:flex; align-items:center; gap:10px; height:32px; padding:0 8px; border-radius:8px; cursor:pointer; color:var(--text-secondary); list-style:none; font-size:13px; }
+#workspace-nav-toggle::-webkit-details-marker { display:none; }
+#workspace-nav-toggle:hover { background:var(--hover); }
+#workspace-nav-toggle svg { width:18px; height:18px; flex:none; }
+.workspace-chevron { margin-left:auto; font-size:20px; transition:transform .15s; }
+#workspace-nav-group[open] .workspace-chevron { transform:rotate(90deg); }
+.workspace-nav-items { padding-left:16px; display:flex; flex-direction:column; gap:2px; }
+#app #sidebar .workspace-nav-items #new-huddle-button { height:32px; min-height:32px; padding:0 8px; gap:10px; margin:0; background:transparent; font-size:13px; font-weight:400; }
+#app #sidebar .workspace-nav-items #new-huddle-button .agent-avatar { width:18px; height:18px; min-width:18px; background:transparent; }
+#app #sidebar .workspace-nav-items #new-huddle-button .agent-avatar svg { width:18px; height:18px; }
+#app #sidebar .workspace-nav-items #new-huddle-button .agent-name { font-size:13px; font-weight:400; }
+#app.sidebar-collapsed #workspace-nav-toggle .rail-label, #app.sidebar-collapsed .workspace-chevron { display:none; }
+#app.sidebar-collapsed #workspace-nav-group[open] .workspace-nav-items { padding-left:0; }
+#app.sidebar-collapsed #workspace-nav-group[open] #new-huddle-button { display:flex; }
+
+
+#app.sidebar-collapsed #marketing-merge-announcement { display:none; }
+#marketing-merge-announcement { position:static; flex:0 0 auto; margin:8px; padding:10px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:0 6px 24px #0001; font-size:13px; }
+#marketing-merge-announcement button { border:0; border-radius:7px; background:var(--hover); color:var(--text); padding:7px; cursor:pointer; flex-shrink:0; }
+
+
+#saved-bot-instructions { align-items:center; gap:8px; position:relative; min-height:32px; }
+#marketing-previous-chats { position:relative; font-size:12px; color:var(--text-secondary); }
+#marketing-previous-chats > summary { list-style:none; display:flex; align-items:center; gap:7px; padding:6px 10px; border:1px solid var(--border); border-radius:8px; cursor:pointer; background:var(--surface); }
+#marketing-previous-chats > summary::-webkit-details-marker { display:none; }
+#marketing-previous-chats > summary::after { content:"⌄"; color:var(--muted); }
+.marketing-history-menu { position:absolute; z-index:75; top:calc(100% + 6px); right:0; width:260px; max-height:280px; overflow:auto; border:1px solid var(--border); border-radius:10px; padding:5px; background:var(--surface); box-shadow:0 8px 28px #0002; }
+.marketing-history-menu .btn-secondary { display:block; width:100%; text-align:left; border:0; padding:8px; font-size:12px; background:transparent; }
+.marketing-update-badge { border:0; background:#fff0e8; color:#b33c10; font:600 10px var(--font-ui); border-radius:999px; width:19px; height:19px; flex:0 0 19px; cursor:pointer; }
+.marketing-merge-card h3 { margin:0 0 10px; font-size:17px; }
+.marketing-merge-card h4 { font-size:14px; margin:18px 0 6px; }
+.marketing-context-counts,.marketing-task-note { color:var(--muted); font-size:12px; }
+.marketing-task-scroll { overflow:auto; max-height:420px; border:1px solid var(--border); border-radius:10px; }
+.marketing-task-scroll table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; }
+.marketing-task-scroll th,.marketing-task-scroll td { padding:9px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+.marketing-task-scroll th { position:sticky; top:0; background:var(--surface); }
+.marketing-task-scroll small { display:block; color:var(--muted); margin-top:4px; }
+.marketing-task-scroll td:first-child { min-width:180px; overflow-wrap:anywhere; }
+.marketing-merge-actions { display:flex; gap:8px; margin-top:12px; }
+.marketing-merge-actions button { border:1px solid var(--border); border-radius:7px; padding:6px 10px; background:var(--surface); color:var(--text-secondary); cursor:pointer; font-size:12px; }
+
+
+#sidebar .connect-apps { align-items:center; }
+#sidebar .connect-pill { min-width:0; height:36px; padding:0 10px; gap:6px; }
+#sidebar .connect-pill svg { flex:0 0 15px; }
+#sidebar .connect-pill .connect-label { min-width:0; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.2; }
+
+#chat-subject { display:none; }
+.bubble .run-plan { list-style:none; padding:0; margin:6px 0 10px; font-size:13px; line-height:1.5; }
+.bubble .run-plan li { margin:0; display:flex; align-items:baseline; gap:10px; padding:3px 0; overflow-wrap:anywhere; }
+.run-plan .plan-state { flex:0 0 55px; font-size:11px; font-weight:600; color:#616773; }
+.run-plan .completed { color:#13804b; }
+.run-plan .in_progress { color:#215eba; }
+.run-plan .blocked { color:#a4430c; }
+/* Keep the active tabs over the surface they control. */
+@media (min-width: 1025px) {
+  #app:not(.browser-focus) #topbar:has(> #workspace-pane-bar) {
+    background:#fafafa; gap:0; padding-block:0; padding-right:8px;
+    border-bottom:1px solid #e5e5e7;
+  }
+  #topbar:has(> #workspace-pane-bar) .topbar-left { gap:2px; padding-right:6px; border:0; }
+  #topbar:has(> #workspace-pane-bar) #toggle-sidebar-btn { order:-1; }
+  #topbar:has(> #workspace-pane-bar) .status-badge.ready { background:transparent; padding:4px; }
+  #topbar:has(> #workspace-pane-bar) .ready #status-badge-text,
+  #topbar:has(> #workspace-pane-bar) #chip-meta { display:none; }
+  #topbar:has(> #workspace-pane-bar) #agent-chip {
+    flex:0 1 var(--title-space,160px); max-width:none; min-width:48px; overflow:hidden;
+  }
+  #topbar:has(> #workspace-pane-bar) #chip-name { font-size:14px; font-weight:500; }
+  #app:not(.browser-focus) #topbar #workspace-pane-bar {
+    margin:0; height:100%; min-width:240px; border-color:#e4e4e7; padding:0 6px;
+  }
+  #topbar:has(> #workspace-pane-bar) .profiles-label { display:none; }
+  #profile-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #topbar #browser-profiles-btn { font-size:12px; }
+  #topbar:has(> #workspace-pane-bar) #chat-subject:not(:empty) {
+    display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    font-size:13px; color:#60616a; border-left:1px solid #dddde1; padding-left:9px;
+  }
+  #topbar:has(> #workspace-pane-bar) #chip-name { flex-shrink:0; max-width:50%; }
+  #topbar #pane-new-tab-btn { background:transparent; }
+  #topbar #pane-new-tab-btn:hover { background:#eeeef0; }
+  #topbar .browser-tab { font-size:13px; padding:0 9px; font-weight:500; }
+  #topbar .browser-tab.active { background:#eaeaec; color:#19191c; }
+  #topbar .browser-tab-new { background:transparent; }
+  #topbar .browser-tab-new:hover { background:#eaeaec; }
+  #browser-panel .browser-toolbar { height:39px; min-height:39px; gap:2px; padding:4px 8px; }
+  #browser-panel .browser-toolbar .browser-address { height:29px; border:1px solid #e7e7e9; background:#f8f8f9; font-size:13px; }
+  #browser-panel .browser-toolbar .browser-go { border:0; font-weight:500; font-size:12px; }
+  #browser-panel .browser-toolbar .browser-go:hover { background:#eeeef0; }
+}
 </style>
-<link rel="stylesheet" href="./botCharacters.css">
+<link rel="stylesheet" href="./botCharacters.css?v=20261212-compact">
 </head>
 <body>
 <div id="app" class="sidebar-collapsed">
+
+
   <aside id="sidebar">
     <div class="sidebar-header">
-      <button type="button" id="brand-home-btn" class="brand-lockup" title="Browse all specialist bots" aria-label="Browse all specialist bots" style="border:0;background:transparent;padding:0;cursor:pointer;">
-        <span class="brand-mark"><img src="./pilo-mascot.png" alt="Pilo" /></span>
+      <button type="button" id="brand-home-btn" class="brand-lockup" title="Pilo Home & Army Bots Army" aria-label="Pilo Home & Army Bots Army" style="border:0;background:transparent;padding:0;cursor:pointer;">
+        <span class="brand-mark"><img src="./pilo-dock-icon-v4.png" alt="Pilo" /></span>
         <span class="brand-name">Pilo</span>
+        <svg class="brand-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div class="sidebar-tools">
-        <button class="icon-button" id="sidebar-search-toggle" aria-label="Search bots" title="Search bots">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-        </button>
         <button class="icon-button" id="sidebar-plus" aria-label="New bot" title="Create new bot">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+    <button type="button" id="new-agent-button" class="icon-button active" title="New chat" aria-label="New chat">
+      <span class="agent-avatar small"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+      <span class="agent-copy"><span class="agent-name">New chat</span><span class="agent-subtitle">Start a new conversation</span></span>
+    </button>
+        <button class="icon-button" id="sidebar-search-toggle" aria-label="Search bots" title="Search bots">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         </button>
         <button class="icon-button" id="sidebar-collapse-btn" aria-label="Collapse or expand sidebar" title="Collapse / expand sidebar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg>
@@ -4378,18 +5575,95 @@ dialog.modal-dialog::backdrop {
       </div>
     </div>
     <div id="sidebar-search-wrap" hidden>
-      <input id="sidebar-search" type="search" placeholder="Filter bots…" aria-label="Filter bots" />
+      <input id="sidebar-search" type="search" placeholder="Filter bots &amp; huddles…" aria-label="Filter bots" />
     </div>
-    <button id="new-agent-button" class="active" title="New Bot — Create a custom autonomous bot">
-      <span class="agent-avatar small"><span class="spark"></span></span>
-      <span class="agent-copy"><span class="agent-name">New Bot</span><span class="agent-subtitle">Create a custom autonomous bot</span></span>
+
+    <button type="button" id="pilo-companion-row" class="active" title="Your Pilo Companion Agent" aria-label="Pilo Companion Agent">
+      <span class="companion-mini-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="20" height="20" fill="none">
+          <defs>
+            <radialGradient id="piloMiniGrad" cx="40%" cy="30%" r="70%">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="65%" stop-color="#e4e7f2"/>
+              <stop offset="100%" stop-color="#cbd5e1"/>
+            </radialGradient>
+          </defs>
+          <path d="M16 4c4.5 0 6.8 2.4 8.5 5 1.8 2.7 3.5 4.8 3.5 8.5 0 4.8-3.8 8.5-12 8.5S4 22.3 4 17.5c0-3.7 1.7-5.8 3.5-8.5C9.2 6.4 11.5 4 16 4Z" fill="url(#piloMiniGrad)" stroke="#94a3b8" stroke-width="1.1"/>
+          <ellipse cx="13" cy="16" rx="1.6" ry="2.2" fill="#18181b"/>
+          <ellipse cx="19" cy="16" rx="1.6" ry="2.2" fill="#18181b"/>
+        </svg>
+      </span>
+      <span id="pilo-companion-row-name" class="companion-row-name">Pilo</span>
+      <span id="pilo-companion-badge" class="companion-badge" aria-label="1 new greeting">1</span>
     </button>
-    <button type="button" id="new-huddle-button" title="Create a huddle" aria-label="Create a huddle">
-      <span class="agent-avatar small huddle-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/></svg></span>
-      <span class="agent-copy"><span class="agent-name">New Huddle</span><span class="agent-subtitle">Discuss with multiple bots</span></span>
-    </button>
-    <div class="sidebar-section-label">Your Bots</div>
-    <div id="agent-list" class="agent-list"></div>
+
+    <div id="sidebar-scroll">
+  <nav id="app-rail" aria-label="Workspace navigation">
+    <div class="rail-group">
+      <button type="button" id="rail-home-btn" class="rail-btn active" aria-current="page" aria-label="Home & Companion Agent" title="Home &amp; Companion Agent">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.47 3.84a.75.75 0 0 1 1.06 0l8.69 8.69a.75.75 0 1 0 1.06-1.06l-8.689-8.69a2.25 2.25 0 0 0-3.182 0l-8.69 8.69a.75.75 0 0 0 1.061 1.06l8.69-8.69Z"/><path d="M12 5.432 20.159 13.59a.75.75 0 0 1 .22.53v6.13a1.75 1.75 0 0 1-1.75 1.75h-3.88a.75.75 0 0 1-.75-.75v-4.5a.75.75 0 0 0-.75-.75h-2.5a.75.75 0 0 0-.75.75v4.5a.75.75 0 0 1-.75.75H5.37a1.75 1.75 0 0 1-1.75-1.75v-6.13a.75.75 0 0 1 .22-.53L12 5.432Z"/></svg>
+      </button>
+      <button type="button" id="rail-huddle-btn" class="rail-btn" aria-label="Huddles" title="New Huddle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 10 0v2"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.5a4 4 0 0 1 4 4V20"/></svg>
+      </button>
+
+
+<details id="workspace-nav-group"><summary id="workspace-nav-toggle" aria-label="More"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 10v10"/></svg><span class="rail-label">More</span><span class="workspace-chevron" aria-hidden="true">›</span></summary><div class="workspace-nav-items">      <button type="button" id="rail-schedule-btn" class="rail-btn" aria-label="Scheduled Tasks" title="Scheduled Tasks">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m9 12 2 2 4-4"/></svg>
+      <span class="rail-label">Tasks</span></button>      <button type="button" id="rail-workflows-btn" class="rail-btn" aria-label="Automations & Workflows" title="Automations &amp; Workflows">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 2"/></svg>
+      <span class="rail-label">Workflows</span></button>      <button type="button" id="rail-review-btn" class="rail-btn" aria-label="Workspace Review & Git" title="Workspace Review">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M8.5 6H14a4 4 0 0 1 4 4v5.5"/></svg>
+      <span class="rail-label">Workspace review</span></button>      <button type="button" id="new-huddle-button" title="Create a huddle" aria-label="Create a huddle">
+          <span class="agent-avatar small huddle-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5"/></svg></span>
+          <span class="agent-copy"><span class="agent-name">New Huddle</span><span class="agent-subtitle">Discuss with multiple bots</span></span>
+        </button>      <button type="button" id="rail-more-btn" class="rail-btn" aria-label="Command Palette & Tools" title="Command Palette (⌘K)">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>
+      <span class="rail-label">Tools</span></button>      <button type="button" id="rail-army-btn" class="rail-btn" aria-label="Skills" title="Skills">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/></svg>
+      <span class="rail-label">Skills</span></button></div></details>
+
+      <span class="rail-divider" aria-hidden="true"></span>
+
+
+    </div>
+    <div class="rail-group">
+      <button type="button" id="rail-settings-btn" class="rail-usage-ring" aria-label="Models & Settings" title="Models &amp; Settings">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-opacity="0.28" stroke-width="2.2"/>
+          <path d="M12 3.5A8.5 8.5 0 0 1 20.5 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button type="button" id="rail-profile-btn" class="rail-profile-btn" aria-label="Account & Connect Apps" title="Account &amp; Connect Apps">P</button>
+    </div>
+  </nav>
+      <div id="huddle-section-wrap">
+        <div class="sidebar-section-header">
+          <div id="huddles-section-label" class="sidebar-section-label">Huddles</div>
+          <span id="huddles-count" class="sidebar-section-count">0</span>
+        </div>
+
+        <section id="huddle-list" aria-label="All huddles"></section>
+      </div>
+
+      <section id="army-bots-section" aria-label="Army Bots Army">
+        <div class="sidebar-section-header">
+          <div class="sidebar-section-label">Previous bots</div>
+          <span id="army-bots-count" class="sidebar-section-count">0</span>
+        </div>
+        <div id="agent-list" class="agent-list"></div>
+        <div id="army-bots-catalog"></div>
+        <button type="button" id="army-show-more" class="army-show-more-btn" hidden>Show more</button>
+      </section>
+
+      <section id="recents-section" aria-label="Recents" hidden>
+        <div class="sidebar-section-header">
+          <div class="sidebar-section-label">Recents</div>
+        </div>
+        <div id="recents-list"></div>
+      </section>
+    </div>
+
     <div class="connect-apps">
       <button type="button" id="profile-avatar-btn" class="profile-avatar gmail" title="Session Mode: Gmail Persistent (click to switch between Gmail & Guest)" aria-label="Account & Session Mode">G</button>
       <button id="connect-apps-btn" class="connect-pill" title="Account & Connect Apps" aria-label="Account & Connect Apps">
@@ -4406,6 +5680,9 @@ dialog.modal-dialog::backdrop {
         <button type="button" id="app-back-btn" class="icon-button" aria-label="Back" title="Back" disabled>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
         </button>
+        <button type="button" id="app-forward-btn" class="icon-button" aria-label="Forward" title="Forward" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>
+        </button>
         <button id="toggle-sidebar-btn" class="icon-button" aria-label="Toggle sidebar navigation" title="Collapse / expand side navigation">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
         </button>
@@ -4418,7 +5695,7 @@ dialog.modal-dialog::backdrop {
       <div id="agent-chip" title="Click to customize bot name, role & icon" style="cursor:pointer;">
         <span id="chip-avatar" class="agent-avatar small"><span class="spark"></span></span>
         <div class="chip-text-group">
-          <span id="chip-name">New Bot</span>
+          <span id="chip-name">New Bot</span><span id="chat-subject"></span>
           <span id="chip-meta">Pilo · Codex &amp; Live Browser</span>
         </div>
       </div>
@@ -4429,7 +5706,7 @@ dialog.modal-dialog::backdrop {
         <button id="header-new-btn" class="header-pill-btn" title="Create New Bot" aria-label="Create New Bot">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
-        <button id="browser-profiles-btn" class="header-pill-btn" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Switch local browser profiles or sign in" aria-label="Browser profiles">Profiles: Default</button>
+        <button id="browser-profiles-btn" class="header-pill-btn" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Switch local browser profiles or sign in" aria-label="Browser profiles"><span class="profiles-label">Profiles: </span><span id="profile-name">Default</span></button>
         <button id="header-schedule-btn" class="header-pill-btn" title="Scheduled Tasks" aria-label="Scheduled Tasks">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
         </button>
@@ -4448,8 +5725,70 @@ dialog.modal-dialog::backdrop {
     </header>
 
     <section id="workspace" class="empty">
+      <section id="tasks-overview" aria-labelledby="tasks-title">
+        <div class="tasks-heading"><div><h1 id="tasks-title">Tasks</h1><p>Scheduled work across all your bots.</p></div><button type="button" id="tasks-new-button" class="btn-primary">New Task</button></div>
+        <div id="tasks-table-content" aria-live="polite"></div>
+        <details id="tasks-permissions"><summary>Task permissions and management</summary><div id="schedule-list" class="schedule-list"></div></details>
+      </section>
       <section id="conversation">
         <div id="welcome">
+          <div id="companion-stage" aria-label="Pilo Companion Agent">
+            <div class="companion-hero">
+              <button type="button" id="companion-avatar-btn" class="companion-avatar-btn" title="Rename or customize your companion agent" aria-label="Rename or customize your companion agent">
+                <span id="companion-blob" class="companion-blob" aria-hidden="true">
+                  <svg viewBox="0 0 80 80" fill="none">
+                    <defs>
+                      <radialGradient id="piloHeroGrad" cx="38%" cy="26%" r="74%">
+                        <stop offset="0%" stop-color="#ffffff"/>
+                        <stop offset="52%" stop-color="#f1f4fb"/>
+                        <stop offset="86%" stop-color="#dbe4f6"/>
+                        <stop offset="100%" stop-color="#c7d5f0"/>
+                      </radialGradient>
+                      <radialGradient id="piloHeroGlow" cx="50%" cy="80%" r="50%">
+                        <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.35"/>
+                        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+                      </radialGradient>
+                    </defs>
+                    <ellipse cx="40" cy="68" rx="22" ry="6" fill="url(#piloHeroGlow)"/>
+                    <path d="M40 10c11.2 0 16.5 6 20.5 12.2 4.2 6.5 8.5 11.4 8.5 20.8 0 11.8-9.2 21-29 21S11 54.8 11 43c0-9.4 4.3-14.3 8.5-20.8C23.5 16 28.8 10 40 10Z" fill="url(#piloHeroGrad)" stroke="rgba(148,163,184,0.34)" stroke-width="1.2"/>
+                    <ellipse cx="32" cy="39" rx="3.4" ry="4.7" fill="#18181b" class="companion-eye"/>
+                    <ellipse cx="48" cy="39" rx="3.4" ry="4.7" fill="#18181b" class="companion-eye"/>
+                    <circle cx="30.8" cy="37.4" r="1.1" fill="#ffffff" fill-opacity="0.8"/>
+                    <circle cx="46.8" cy="37.4" r="1.1" fill="#ffffff" fill-opacity="0.8"/>
+                  </svg>
+                </span>
+              </button>
+              <div class="companion-name-row">
+                <button type="button" id="companion-hero-name" class="companion-name-btn" title="Click to rename your companion agent">Pilo</button>
+              </div>
+              <span id="companion-hero-status" class="companion-status-pill" role="status" aria-live="polite">Ready</span>
+            </div>
+
+            <div id="companion-timestamp" class="companion-timestamp">Today</div>
+
+            <div class="companion-bubbles" id="companion-bubbles">
+              <div class="companion-bubble" id="companion-greeting-1">Hi! I’m Pilo, your AI assistant. I can spot ways to help before you ask, coordinate your Army Bots Army, and learn to get work done your way.</div>
+              <div class="companion-bubble" id="companion-greeting-2">
+                <div class="companion-bubble-action">
+                  <span>Want to give me a name?</span>
+                  <button type="button" id="companion-rename-trigger" class="companion-chip" style="height:26px;padding:0 10px;font-size:12px;">Rename</button>
+                </div>
+                <div id="companion-rename-form" class="companion-rename-inline" hidden>
+                  <label for="companion-rename-input" class="sr-only">Companion agent name</label>
+                  <input id="companion-rename-input" class="companion-rename-input" type="text" maxlength="28" placeholder="e.g. Dot, Nova, Jarvis…" autocomplete="off" />
+                  <button type="button" id="companion-rename-save" class="companion-rename-save">Save</button>
+                </div>
+              </div>
+              <div class="companion-bubble" id="companion-greeting-3">I’ll start looking for ways to help. Anything top of mind?</div>
+            </div>
+
+            <div class="companion-quick-actions" aria-label="Quick actions">
+              <button type="button" id="companion-quick-huddle" class="companion-chip">Start a Huddle</button>
+              <button type="button" id="companion-quick-army" class="companion-chip">Explore Army Bots Army</button>
+              <button type="button" id="companion-quick-schedule" class="companion-chip">Schedule a task</button>
+            </div>
+          </div>
+
           <div class="welcome-heading">
             <div id="welcome-avatar" class="agent-avatar welcome-mark" style="cursor:pointer;" title="Create a custom bot"><img src="./pilo-mascot.png" alt="Pilo" /></div>
             <div class="welcome-heading-copy"><h1>What would you like to get done?</h1><p>Your ideas. A team to make them happen.</p></div>
@@ -4660,6 +5999,25 @@ dialog.modal-dialog::backdrop {
           <button id="edit-bot-instructions" type="button" aria-label="Edit bot profile" title="Edit bot profile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m14 5 5 5"/></svg></button>
         </section>
         <section id="huddle-members" hidden aria-label="Huddle participants"><div id="huddle-member-list"></div><button type="button" id="edit-huddle" aria-label="Edit huddle">Edit</button><p id="huddle-discussion-status" class="sr-only" role="status">Share a question to begin. Individual findings → peer discussion → shared conclusion.</p></section>
+        <div id="companion-chat-header" hidden aria-label="Active companion agent status">
+          <span id="companion-chat-blob" class="companion-blob" aria-hidden="true">
+            <svg viewBox="0 0 80 80" fill="none">
+              <defs>
+                <radialGradient id="piloChatGrad" cx="38%" cy="26%" r="74%">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="52%" stop-color="#f1f4fb"/>
+                  <stop offset="86%" stop-color="#dbe4f6"/>
+                  <stop offset="100%" stop-color="#c7d5f0"/>
+                </radialGradient>
+              </defs>
+              <path d="M40 10c11.2 0 16.5 6 20.5 12.2 4.2 6.5 8.5 11.4 8.5 20.8 0 11.8-9.2 21-29 21S11 54.8 11 43c0-9.4 4.3-14.3 8.5-20.8C23.5 16 28.8 10 40 10Z" fill="url(#piloChatGrad)" stroke="rgba(148,163,184,0.34)" stroke-width="1.2"/>
+              <ellipse cx="32" cy="39" rx="3.4" ry="4.7" fill="#18181b" class="companion-eye"/>
+              <ellipse cx="48" cy="39" rx="3.4" ry="4.7" fill="#18181b" class="companion-eye"/>
+            </svg>
+          </span>
+          <button type="button" id="companion-chat-name" class="companion-name-btn" title="Click to rename your companion agent">Pilo</button>
+          <span id="companion-chat-status" class="companion-status-pill" role="status" aria-live="polite">Ready</span>
+        </div>
         <div id="messages" hidden></div>
 
         <div id="composer-wrap">
@@ -4671,7 +6029,7 @@ dialog.modal-dialog::backdrop {
               <div id="attachment-list"></div>
               <div id="tagged-bots" aria-label="Bots tagged for discussion"></div>
               <div id="bot-mention-menu" hidden role="listbox" aria-label="Tag a bot for discussion"></div>
-              <textarea id="prompt" rows="1" placeholder="Ask anything, @tag bots to discuss, run $ command, or paste a URL…"></textarea>
+              <textarea id="prompt" rows="1" placeholder="Send a message"></textarea>
               <div class="composer-toolbar">
               <input id="attachment-input" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.json,.csv,.ts,.tsx,.js,.jsx,.py,.html,.css,.yaml,.yml,.xml,.sql,.sh"/>
               <input id="project-folder-input" type="file" webkitdirectory directory multiple hidden />
@@ -4683,19 +6041,8 @@ dialog.modal-dialog::backdrop {
                   <button type="button" id="index-workspace-option" role="menuitem" title="Build or refresh the reusable code index for this app’s local coding workspace. No model call.">Index local coding workspace</button>
                 </div>
               </div>
-              <button type="button" id="schedule-button" class="composer-action" aria-label="Schedule task" title="Schedule a recurring or future task"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></button>
               <button type="button" id="auto-approve-toggle" class="composer-action approval-action" aria-label="Approve for me" title="Asking before sensitive actions (terminal commands, file writes, financial/external tasks). Click to auto-approve instead."><span id="auto-approve-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 19 6v5c0 4.4-2.7 7.8-7 10-4.3-2.2-7-5.6-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="composer-action-label" aria-hidden="true">Approve for me</span></button>
-              <button type="button" id="learn-mode-button" class="composer-action" aria-label="Learn mode" title="Learn mode: rehearse this task, grade the experience, and show me what to fix" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4 3 8l9 4 9-4-9-4Z"/><path d="M7 10.5V15c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-4.5"/><path d="M21 8v5"/></svg><span class="composer-action-label" aria-hidden="true">Learn</span></button>
-              <div class="header-engine-switch composer-engine-wrap" title="Agent execution engine">
-                <select id="agent-engine-select" class="header-engine-select" aria-label="Agent execution engine">
-                  <option value="openai-sdk">Open AI</option>
-                  <option value="cheap">Pilo Agent</option>
-                </select>
-              </div>
-              <label class="sr-only" for="composer-model-select">Choose model</label>
-              <div class="composer-model-wrap" title="Choose model"><select id="composer-model-select" aria-label="Choose model" title="Choose model">
-<option value="local-engine">Local Engine</option>
-</select></div>
+              <button type="button" id="choose-model-button" class="composer-action" title="Choose model" aria-label="Choose model" aria-haspopup="dialog">⚡</button>
               <button type="button" id="voice-button" aria-label="Start voice input" title="Start voice input">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6"/></svg>
               </button>
@@ -4720,27 +6067,28 @@ dialog.modal-dialog::backdrop {
       </section>
 
       <section id="browser-panel" aria-label="Local Browser and Terminal">
-        <div id="workspace-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize chat and browser/terminal panels (double-click to reset)" title="Drag to adjust panel width (double-click to reset 50/50)"></div>
+        <div id="workspace-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize chat and browser/terminal panels (double-click to reset)" title="Drag to adjust panel width (double-click to restore the default split)"></div>
         <div id="workspace-pane-bar" class="workspace-pane-bar">
           <div id="pane-tablist" class="pane-tablist" role="tablist" aria-label="Workspace utility tabs">
-            <button type="button" class="pane-tab" role="tab" id="pane-tab-review" data-pane="review" aria-selected="false">
+            <button type="button" class="pane-tab" role="tab" id="pane-tab-review" aria-label="Review" title="Review" data-pane="review" aria-selected="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/></svg>
               <span>Review</span>
             </button>
-            <button type="button" class="pane-tab" role="tab" id="pane-tab-browser" data-pane="browser" aria-selected="true">
+            <button type="button" class="pane-tab" role="tab" id="pane-tab-browser" aria-label="Browser" title="Browser" data-pane="browser" aria-selected="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c2.2 2.4 3.2 5.4 3.2 9s-1 6.6-3.2 9c-2.2-2.4-3.2-5.4-3.2-9S9.8 5.4 12 3Z"/></svg>
               <span>Browser</span>
             </button>
-            <button type="button" class="pane-tab" role="tab" id="pane-tab-terminal" data-pane="terminal" aria-selected="false">
+            <button type="button" class="pane-tab" role="tab" id="pane-tab-terminal" aria-label="Terminal" title="Terminal" data-pane="terminal" aria-selected="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2.5L7 15M12 15h5"/></svg>
               <span>Terminal</span>
             </button>
-            <button type="button" class="pane-tab" role="tab" id="pane-tab-marketplace" data-pane="marketplace" aria-selected="false">
+            <button type="button" class="pane-tab" role="tab" id="pane-tab-marketplace" aria-label="Marketplace" title="Marketplace" data-pane="marketplace" aria-selected="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9 5 4h14l2 5M3 9v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9M3 9h18M9 20v-6h6v6"/></svg>
               <span>Marketplace</span>
             </button>
           </div>
-          <button type="button" id="pane-new-tab-btn" class="pane-bar-btn plus-btn" title="Open workspace launcher" aria-label="Open workspace launcher">
+          <div id="browser-tabs" class="browser-tabs" hidden></div>
+          <button type="button" id="pane-new-tab-btn" class="pane-bar-btn plus-btn" title="New tab / Workspace launcher" aria-label="New tab">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
           <span class="pane-bar-spacer"></span>
@@ -4795,6 +6143,8 @@ dialog.modal-dialog::backdrop {
                   <span class="launcher-item-meta">Setup &amp; .env</span>
                 </button>
               </div>
+              <div class="launcher-section-head"><span>Artifacts</span><span id="launcher-artifacts-count" class="launcher-count-pill">0</span></div>
+              <div id="launcher-artifacts-list" class="launcher-list"></div>
               <div class="launcher-section-head"><span>Subagents</span><span id="launcher-subagents-count" class="launcher-count-pill">0</span></div>
               <div id="launcher-subagents-list" class="launcher-list"></div>
               <div class="launcher-section-head"><span>Background Tasks</span><span id="launcher-tasks-count" class="launcher-count-pill">0</span></div>
@@ -4873,7 +6223,6 @@ dialog.modal-dialog::backdrop {
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
           <span>URL Bar</span>
         </button>
-        <div id="browser-tabs" class="browser-tabs" hidden></div>
         <div class="browser-toolbar">
           <button id="browser-back" class="browser-nav-btn" title="Back" aria-label="Back">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
@@ -5065,8 +6414,9 @@ dialog.modal-dialog::backdrop {
     </div>
 
     <section class="account-primary" aria-labelledby="connect-modal-title">
-      <p class="account-lede">Optional — sign in with Google to sync bots across devices. Otherwise you’re a guest on this device.</p>
+      <p class="account-lede">Continue locally to save on this Mac, or sign in with Google to sync across devices.</p>
       <div class="google-login-actions">
+        <button type="button" id="local-signin-button" class="session-mode-btn">Continue locally</button>
         <div id="google-signin-button"></div>
         <button type="button" id="google-signin-desktop-button" class="session-mode-btn" hidden>Sign in with Google</button>
         <!-- Guest is the default when unsigned; header Sign in is enough. Keep id for JS wiring. -->
@@ -5180,6 +6530,24 @@ dialog.modal-dialog::backdrop {
   </div>
 </dialog>
 
+<dialog id="pilo-skills-dialog" class="modal-dialog" aria-labelledby="pilo-skills-title"><div class="modal-inner">
+  <div class="modal-header"><h2 id="pilo-skills-title">Skills</h2><button type="button" class="modal-close" data-close-modal="pilo-skills-dialog" aria-label="Close">✕</button></div>
+  <label for="pilo-skill-select">Use in this conversation</label>
+  <select id="pilo-skill-select" class="header-select" style="display:block;width:100%;margin:8px 0 12px"></select>
+  <p id="pilo-skill-status" role="status"></p>
+  <button type="button" class="btn-primary" id="pilo-skill-apply">Apply</button>
+</div></dialog>
+<dialog id="model-choice-modal" class="modal-dialog" aria-labelledby="model-choice-title" closedby="any"><div class="modal-inner"><div class="modal-header"><h2 id="model-choice-title">Choose model</h2><button type="button" class="modal-close" data-close-modal="model-choice-modal" aria-label="Close">✕</button></div><label for="agent-engine-select">Execution engine</label>              <div class="header-engine-switch composer-engine-wrap" title="Agent execution engine">
+                <select id="agent-engine-select" class="header-engine-select" aria-label="Agent execution engine">
+                  <option value="openai-sdk">Open AI</option>
+                  <option value="cheap">Pilo Agent</option>
+                </select>
+              </div>
+<label for="composer-model-select">Model</label>
+              <div class="model-choice-field"><select id="composer-model-select" aria-label="Choose model" title="Choose model">
+<option value="local-engine">Local Engine</option>
+</select></div>
+<label for="composer-reasoning-select">Reasoning effort</label><select id="composer-reasoning-select" aria-label="Reasoning effort"><option value="">Provider default</option></select><p class="model-choice-note">Available levels depend on the model. Higher effort can take longer and use more tokens. Your selection applies to the next task.</p></div></dialog>
 <!-- Schedule Task Modal -->
 <dialog id="schedule-modal" class="modal-dialog" closedby="any" aria-labelledby="schedule-modal-title">
   <div class="modal-inner">
@@ -5222,7 +6590,7 @@ dialog.modal-dialog::backdrop {
         <button type="submit" class="btn-primary">Create Schedule</button>
       </div>
     </form>
-    <div id="schedule-list" class="schedule-list"></div>
+
   </div>
 </dialog>
 
@@ -5302,6 +6670,11 @@ dialog.modal-dialog::backdrop {
       <p style="font-size:11px;color:var(--muted);margin:0 0 8px;">Voice sessions run up to 60 minutes. Reliable long sessions use your OpenAI key (Whisper) or optional Deepgram / ElevenLabs keys. Browser dictation is a live assist only and can drop on network blips.</p>
       </details>
       <div id="settings-status" style="font-size:12px;color:var(--green);min-height:18px;"></div>
+    <section id="desktop-background-settings" class="form-field" hidden style="margin:14px 0;padding-top:14px;border-top:1px solid var(--border);">
+      <strong>Keep working in the background</strong>
+      <p style="font-size:12px;color:var(--muted);">Closing the window keeps Pilo and your active tasks running. Reopen from the Dock or Pilo’s menu-bar icon to review progress and approvals. Quit Pilo to stop it. Your Mac must remain awake.</p>
+      <button id="desktop-background-button" type="button" class="btn-secondary">Run in background</button>
+    </section>
     <section class="form-field" aria-labelledby="conversation-reset-title" style="margin:14px 0;padding-top:14px;border-top:1px solid var(--border);">
       <strong id="conversation-reset-title">Reset conversations</strong>
       <p style="font-size:12px;color:var(--muted);">Start fresh with one bot or all bots. This clears messages, drafts and saved conversation context, and stops affected runs and queued requests. Bots, role instructions, approved playbooks, sign-ins, artifacts and schedules are kept.</p>
@@ -5382,6 +6755,7 @@ dialog.modal-dialog::backdrop {
 <script src="./browserRuntime.js"></script>
 <script src="./uiState.js"></script>
 <script src="./botCatalog.js"></script>
+<script src="./marketingBot.js?v=20261212-context"></script>
 <script src="./botCharacterArtwork.js"></script>
 <script src="./botCharacters.js"></script>
 <script src="./artifactPreview.js"></script>
@@ -5399,6 +6773,7 @@ dialog.modal-dialog::backdrop {
   var STORAGE_KEY = "agentFireworksAgentsV2";
   var deletedBotIds = JSON.parse(localStorage.getItem("openBotsDeletedIds") || "[]");
   var agents = loadAgents();
+  var marketingSummaryLoads = Object.create(null);
   var uiStore = window.PiloUI.createStore({ selectedBotId: null });
   var configuredDefaultModel = "local-engine";
   var googleIdentityUser = null;
@@ -5439,7 +6814,10 @@ dialog.modal-dialog::backdrop {
     catch (_) { status.textContent = "Draft could not be saved on this device. Keep a copy before closing."; }
   }
   function restoreComposerDraft() {
-    prompt.value = composerDrafts[activeAgentId || "new-bot"] || "";
+    var owner = activeAgentId || "new-bot";
+    prompt.value = composerDrafts[owner] || "";
+    attachments = attachmentDrafts[owner] || [];
+    renderAttachments();
     resizePrompt();
     syncRecommendationsVisibility();
   }
@@ -5471,6 +6849,17 @@ dialog.modal-dialog::backdrop {
   var browserResizeTimer = null;
   var lastBrowserSize = "";
   var attachments = [];
+  var attachmentDrafts = Object.create(null);
+  try { Object.assign(attachmentDrafts, JSON.parse(localStorage.getItem("piloAttachmentDrafts") || "{}")); } catch (_) {}
+  function storeAttachmentDraft(owner, items) {
+    if (items.length) attachmentDrafts[owner] = items;
+    else delete attachmentDrafts[owner];
+    try { localStorage.setItem("piloAttachmentDrafts", JSON.stringify(attachmentDrafts)); } catch (_) {}
+    if (owner === (activeAgentId || "new-bot")) {
+      attachments = items;
+      renderAttachments();
+    }
+  }
   var attachmentUploads = 0;
   var viewport = { width: 1280, height: 800 };
   var searchQuery = "";
@@ -5494,8 +6883,8 @@ dialog.modal-dialog::backdrop {
   var desktopApi = window.openBotsDesktop || null;
   if (desktopApi && desktopApi.platform === "darwin") document.documentElement.classList.add("desktop-mac");
   if (desktopApi && !storedSessionMode) {
-    currentSessionMode = "cdp";
-    storedSessionMode = "cdp";
+    currentSessionMode = "embedded";
+    storedSessionMode = "embedded";
   }
   var currentInteractionMode = "turbo";
   localStorage.setItem("openBotsInteractionMode", currentInteractionMode);
@@ -5518,6 +6907,7 @@ dialog.modal-dialog::backdrop {
   var workspace = document.getElementById("workspace");
   var welcome = document.getElementById("welcome");
   var navigationHistory = [];
+  var forwardNavigationHistory = [];
   var navigationRestoring = false;
   var messages = document.getElementById("messages");
   var prompt = document.getElementById("prompt");
@@ -5693,6 +7083,7 @@ dialog.modal-dialog::backdrop {
       googleLastSyncedBotsJson = remoteBotsJson;
       if (mergedJson !== JSON.stringify(agents)) {
         agents = merged;
+        consolidateMarketing();
         applyConversationResets(knownConversationResets);
         mergedJson = JSON.stringify(agents);
         localStorage.setItem(STORAGE_KEY, mergedJson);
@@ -5736,10 +7127,8 @@ dialog.modal-dialog::backdrop {
   function syncPromptPlaceholder() {
     var current = activeAgent();
     prompt.placeholder = current
-      ? current.kind === "huddle" ? "Ask the huddle…" : "Message " + displayBotName(current) + "…"
-      : window.matchMedia("(max-width: 430px)").matches
-      ? "Ask anything…"
-      : "Ask anything, run $ command, or paste a URL…";
+      ? current.kind === "huddle" ? "Ask the huddle…" : current.id === PILO_COMPANION_ID ? "Send a message" : "Message " + displayBotName(current) + "…"
+      : "Send a message";
   }
   function initials(v) {
     return (v || "A").trim().split(/\s+/).slice(0, 2).map(function(w) { return w.charAt(0).toUpperCase(); }).join("");
@@ -5784,6 +7173,7 @@ dialog.modal-dialog::backdrop {
   var editingBotId = null;
   var selectedBotPreset = null;
   var LATEST_BOT_PRESETS = [
+    PiloMarketing.preset,
     { profileId: "wall-street-analyst", name: "Wall Street Analyst", description: "Independent AI equity-research assistant for public companies, sectors, earnings, valuation, and market scenarios. Cite dated public sources, separate facts from assumptions, and build bull/base/bear cases. Never invent prices or returns. Not affiliated with any financial institution; research is not personalized financial advice.", color: "#1e3a5f", summary: "Markets & equity research" },
     { profileId: "goldman-sachs-analyst", name: "Goldman Sachs Analyst", description: "Independent AI assistant using public investment-banking analysis methods: company profiles, comparable companies, DCF, transaction analysis, and diligence. Source assumptions and reconcile valuation bridges. Not affiliated with or endorsed by Goldman Sachs; no proprietary research or personalized financial advice.", color: "#294b68", summary: "Valuation & deal analysis" },
     { profileId: "jim-cramer", name: "Jim Cramer", description: "Independent AI market-commentary assistant inspired by Jim Cramer's published plain-English investing style: earnings catalysts, thesis homework, sector rotation, and diversification. Cite dated public sources and separate facts from estimates. Not Jim Cramer, not affiliated with CNBC, and not personalized financial advice.", color: "#c2410c", avatar: "./avatars/jim-cramer.jpg?v=4fa5f4acf2dc", summary: "Market commentary & stock homework" },
@@ -5862,6 +7252,12 @@ dialog.modal-dialog::backdrop {
   });
   LATEST_BOT_PRESETS.forEach(function(preset) { preset.avatar = defaultAvatarImage(preset.name) || preset.avatar; });
   agents.forEach(normalizeSpecialistBot);
+  function consolidateMarketing() {
+    var result = PiloMarketing.migrate(agents, deletedBotIds.indexOf("pilo-marketing") >= 0);
+    if (result.changed) { if(result.marketing){result.marketing.marketingMergeSummaryComplete=false;if(result.marketing.marketingMergeSummaryVersion>=2)result.marketing.marketingMergeSummaryUnread=true;} saveAgents(); }
+    return result.marketing;
+  }
+  consolidateMarketing();
   var previewIconsRestored = false;
   agents.forEach(function(agent) {
     if (PiloCharacters.migrateSavedIcon(agent)) previewIconsRestored = true;
@@ -5873,6 +7269,7 @@ dialog.modal-dialog::backdrop {
     var changed = false;
     agents.forEach(function(bot) {
       if (!bot || bot.deleted) { next.push(bot); return; }
+      if (bot.mergedInto) { next.push(bot); return; }
       var key = bot.profileId ? "profile:" + bot.profileId : "name:" + String(bot.name || "").trim().toLowerCase();
       if (!String(bot.name || "").trim() || seen[key]) { changed = true; return; }
       seen[key] = true;
@@ -6098,6 +7495,7 @@ dialog.modal-dialog::backdrop {
     chipAvatar.classList.add("is-expressive");
     chipAvatar.classList.toggle("is-working", botIsWorking && activeAgentId === runningAgentId);
     setBotExpression(chipAvatar, botIsWorking && activeAgentId === runningAgentId ? "attentive" : chipAvatar.dataset.botExpression || "neutral");
+    if (typeof syncCompanionStatusUI === "function") syncCompanionStatusUI(running ? (text || "Thinking") : "Ready", botIsWorking);
     renderSidebar();
     if (!botIsWorking) setRunPresence(null);
   }
@@ -6167,6 +7565,7 @@ dialog.modal-dialog::backdrop {
     var avatarEl = runPresenceEl.querySelector(".agent-avatar");
     applyAvatarElement(avatarEl, bot, true, true);
     runPresenceEl.querySelector(".run-presence-label").textContent = text;
+    if (typeof syncCompanionStatusUI === "function") syncCompanionStatusUI(text || "Thinking", true);
     messages.appendChild(runPresenceEl);
     if (followLatest) messages.scrollTop = messages.scrollHeight;
   }
@@ -6174,6 +7573,12 @@ dialog.modal-dialog::backdrop {
   function inferredIntent(name, customDescription, profileId) {
     var presetName = SPECIALIST_NAME_ALIASES && SPECIALIST_NAME_ALIASES[String(name || "").trim().toLowerCase()] || name;
     var specialist = LATEST_BOT_PRESETS && LATEST_BOT_PRESETS.find(function(item) { return item.profileId === profileId || item.name === presetName; });
+    if (specialist && specialist.profileId === "marketing") return {
+      kind:"marketing", expertise:specialist.description, url:"", needsBrowserOnInit:false,
+      summary:specialist.summary,
+      suggestions:["Review my marketing channels and existing assignments", "Create an SEO article and social campaign", "Build a website inspired by a reference post"],
+      task:"Act as Marketing, the combined owner for social, SEO/content, ads, positioning and funnels. Complete the requested deliverable using the available browser, research, document and coding tools. Read relevant channel playbooks and inherited assignment/history references on demand. Preserve existing schedules, permissions and completed work; never recreate a job just because the roles merged."
+    };
     if (specialist) {
       var engineering = specialist.profileId === "systems-architect" || /Addy Osmani|Andrej Karpathy|Systems Architect|Fullstack Engineer|Cloud & DevOps/.test(specialist.name);
       var operator = specialist.profileId === "founder-operator" || /Founder Operator/.test(specialist.name);
@@ -6579,19 +7984,90 @@ dialog.modal-dialog::backdrop {
     syncRecommendationsVisibility();
   }
 
+  var PILO_COMPANION_ID = "pilo-companion";
+  var armyBotsExpanded = false;
+
+  function isPiloConversation(agent) {
+    return Boolean(agent && agent.profileId === "pilo-companion");
+  }
+  function newPiloConversation() {
+    var companion = ensureCompanionAgent();
+    var thread = Object.assign({}, companion, {
+      id: "pilo-chat-" + crypto.randomUUID(), transcript: [], conversationResetAt: knownConversationResets.all,
+      skillId: undefined, savedSkillId: undefined, modelBlockReason: undefined, title: "New chat"
+    });
+    agents.unshift(thread);
+    saveAgents();
+    selectAgent(thread.id);
+    prompt.focus();
+    return thread;
+  }
+  async function openPiloSkills() {
+    var dialog = document.getElementById("pilo-skills-dialog");
+    var select = document.getElementById("pilo-skill-select");
+    var label = document.getElementById("pilo-skill-status");
+    var apply = document.getElementById("pilo-skill-apply");
+    var owner = activeAgent();
+    select.replaceChildren(new Option("Auto", ""));
+    select.disabled = apply.disabled = true;
+    label.textContent = "Loading skills…";
+    dialog.showModal();
+    try {
+      var data = await fetch("/api/skills").then(readResponse);
+      if (!dialog.open) return;
+      (data.skills || []).forEach(function(skill) { select.add(new Option(skill.name, skill.id)); });
+      var savedSkills = agents.filter(function(bot) {
+        return !isPiloConversation(bot) && bot.kind !== "huddle" && bot.description &&
+          !(data.skills || []).some(function(skill) { return skill.name.toLowerCase() === bot.name.toLowerCase(); });
+      });
+      savedSkills.forEach(function(bot) { select.add(new Option(bot.name, "saved:" + bot.id)); });
+      select.value = owner && owner.kind !== "huddle" ? owner.savedSkillId ? "saved:" + owner.savedSkillId : owner.skillId || "" : "";
+      label.textContent = owner && owner.kind !== "huddle" ? "" : "Starts a new Pilo conversation.";
+      select.disabled = apply.disabled = false;
+      apply.onclick = function() {
+        var thread = owner && owner.kind !== "huddle" ? owner : newPiloConversation();
+        var custom = savedSkills.find(function(bot) { return select.value === "saved:" + bot.id; });
+        thread.savedSkillId = custom && custom.id;
+        thread.skillId = custom ? "" : select.value;
+        saveAgents();
+        if (activeAgentId === thread.id) {
+          setChip(thread.name, select.selectedOptions[0].textContent === "Auto" ? "General agent" : select.selectedOptions[0].textContent, thread);
+        }
+        dialog.close();
+        prompt.focus();
+      };
+    } catch (_) { label.textContent = "Skills could not be loaded. Reopen Skills to retry."; }
+  }
+
+  function getCompanionName() {
+    var stored = (localStorage.getItem("piloCompanionName") || "").trim();
+    return stored || "Pilo";
+  }
+
   function renderSidebar() {
     agentList.innerHTML = "";
+    var huddleSection = document.getElementById("huddle-list");
+    if (!huddleSection) {
+      huddleSection = document.createElement("section");
+      huddleSection.id = "huddle-list";
+      huddleSection.setAttribute("aria-label", "All huddles");
+    }
+    huddleSection.innerHTML = "";
+
     var filtered = agents.filter(function(a) {
+      if (isPiloConversation(a) || a.mergedInto || a.sidebarHidden) return false;
       if (!searchQuery) return true;
       return (a.name + " " + displayBotName(a) + " " + (a.summary || "")).toLowerCase().indexOf(searchQuery) !== -1;
     });
-    filtered.sort(function(a,b) { return Number(a.kind === "huddle") - Number(b.kind === "huddle"); });
-    var huddleSection = document.createElement("section"); huddleSection.id = "huddle-list"; huddleSection.setAttribute("aria-label", "All huddles");
-    var heading = document.createElement("div"); heading.className = "sidebar-section-label"; heading.textContent = "Huddles (" + filtered.filter(function(a) { return a.kind === "huddle"; }).length + ")";
-    huddleSection.appendChild(heading);
-    filtered.forEach(function(agent) {
+
+    var huddles = filtered.filter(function(a) { return a.kind === "huddle"; });
+    var savedSpecialists = filtered.filter(function(a) { return a.kind !== "huddle"; });
+    var huddlesCountEl = document.getElementById("huddles-count");
+    if (huddlesCountEl) huddlesCountEl.textContent = String(huddles.length);
+
+    function appendAgentRow(agent, container) {
       var isCurrent = agent.id === activeAgentId;
-      var isAgentWorking = Boolean(runTracker.activeFor(agent.id));
+      var isAgentWorking = Boolean(runTracker.activeFor(agent.id)) || agents.some(function(bot) { return bot.mergedInto === agent.id && runTracker.activeFor(bot.id); });
       var mainBotVisible = isCurrent || (isRunning && agent.id === runningAgentId && runConversationAgentId === activeAgentId);
       var sidebarWorking = isAgentWorking && !mainBotVisible;
       var row = document.createElement("div");
@@ -6601,15 +8077,25 @@ dialog.modal-dialog::backdrop {
       row.style.setProperty("--bot-color", agent.color || "#1677ff");
       row.setAttribute("aria-label", displayBotName(agent) + (isAgentWorking ? ", working" : ", idle"));
       row.title = displayBotName(agent);
+      var statusMarkup = isAgentWorking
+        ? '<span class="army-bot-spinner" aria-hidden="true"></span>'
+        : ((agent.transcript || []).length && !isCurrent ? '<span class="army-bot-status-dot" aria-hidden="true"></span>' : '');
       row.innerHTML =
         '<span class="agent-avatar small"></span>' +
         '<span class="agent-copy"><span class="agent-name">' + esc(displayBotName(agent)) + '</span>' +
         '<span class="agent-subtitle">' + esc(agent.summary || "Bot") + '</span></span>' +
-        '<button type="button" class="agent-delete" title="Delete bot" aria-label="Delete bot">✕</button>';
+        statusMarkup +
+        (agent.profileId === "marketing" && agent.marketingMergeSummaryUnread ? '<button type="button" class="marketing-update-badge" aria-label="Review new Marketing context and tasks update" title="New context and tasks update">1</button>' : '') +
+        '<button type="button" class="agent-delete" title="Close bot (keep chats and tasks)" aria-label="Close bot">✕</button>';
       applyAvatarElement(row.querySelector(".agent-avatar"), agent, sidebarWorking, sidebarWorking);
       row.onclick = function(e) {
-        if (e.target.closest(".agent-delete")) return;
+        if (e.target.closest(".agent-delete,.marketing-update-badge")) return;
         selectAgent(agent.id);
+      };
+      var updateBadge = row.querySelector(".marketing-update-badge");
+      if (updateBadge) updateBadge.onclick = function(event) {
+        event.stopPropagation(); agent.marketingMergeSummaryUnread = false; saveAgents(); selectAgent(agent.id);
+        requestAnimationFrame(function(){var card=document.querySelector(".marketing-context-summary");if(card)card.scrollIntoView({block:"start"});});
       };
       row.querySelector(".agent-delete").onclick = function(e) {
         e.stopPropagation();
@@ -6644,30 +8130,177 @@ dialog.modal-dialog::backdrop {
         saveAgents();
         renderSidebar();
       });
-      (agent.kind === "huddle" ? huddleSection : agentList).appendChild(row);
-    });
-    if (!huddleSection.querySelector(".agent-row")) {
-      var empty = document.createElement("p"); empty.className = "huddle-list-empty"; empty.textContent = searchQuery ? "No matching huddles." : "Create a huddle to bring bots together."; huddleSection.appendChild(empty);
+      container.appendChild(row);
     }
-    agentList.appendChild(huddleSection);
-    renderWelcomeBotCatalog();
-    renderBotOnboardingPresets();
+
+    huddles.forEach(function(agent) { appendAgentRow(agent, huddleSection); });
+    if (!huddleSection.querySelector(".agent-row")) {
+      var empty = document.createElement("p");
+      empty.className = "huddle-list-empty";
+      empty.textContent = searchQuery ? "No matching huddles." : "Create a huddle to bring bots together.";
+      huddleSection.appendChild(empty);
+    }
+
+    savedSpecialists.forEach(function(agent) { appendAgentRow(agent, agentList); });
+
+    // Populate "Army Bots Army" with all remaining special agents from the catalog
+    var armyCatalogEl = document.getElementById("army-bots-catalog");
+    var armyShowMoreBtn = document.getElementById("army-show-more");
+    var armyCountEl = document.getElementById("army-bots-count");
+    var savedIds = new Set(savedSpecialists.map(function(b) { return b.id; }));
+    var savedNames = new Set(savedSpecialists.map(function(b) { return String(b.name || "").trim().toLowerCase(); }));
+    var allCatalog = typeof getBotCatalog === "function" ? getBotCatalog() : [];
+    var presetSpecialists = allCatalog.filter(function(entry) {
+      if (!entry || entry.kind === "huddle" || isPiloConversation(entry) || agents.some(function(bot) { return bot.id === entry.savedId && isPiloConversation(bot); })) return false;
+      if (entry.savedId && savedIds.has(entry.savedId)) return false;
+      if (savedNames.has(String(entry.name || "").trim().toLowerCase())) return false;
+      if (readCatalogPreference("piloHiddenCatalogBots", []).indexOf(entry.name) !== -1) return false;
+      if (!searchQuery) return true;
+      var hay = (entry.name + " " + (entry.summary || "") + " " + (entry.description || "")).toLowerCase();
+      return hay.indexOf(searchQuery) !== -1;
+    });
+    if (armyCountEl) armyCountEl.textContent = String(savedSpecialists.length + presetSpecialists.length);
+
+    if (armyCatalogEl) {
+      armyCatalogEl.innerHTML = "";
+      var limit = searchQuery || armyBotsExpanded ? presetSpecialists.length : 8;
+      presetSpecialists.slice(0, limit).forEach(function(entry) {
+        var btn = document.createElement("div");
+        btn.tabIndex = 0;
+        btn.setAttribute("role", "button");
+        btn.className = "army-bot-item";
+        btn.dataset.presetName = entry.name;
+        btn.title = entry.name + (entry.summary ? " — " + entry.summary : "");
+        var avatarWrap = document.createElement("span");
+        avatarWrap.className = "army-bot-item-avatar";
+        applyAvatarElement(avatarWrap, entry, false, false);
+        var copy = document.createElement("span");
+        copy.className = "army-bot-item-copy";
+        var nameSpan = document.createElement("span");
+        nameSpan.className = "army-bot-item-name";
+        nameSpan.textContent = displayBotName(entry);
+        copy.appendChild(nameSpan);
+        btn.appendChild(avatarWrap);
+        btn.appendChild(copy);
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "catalog-remove";
+        remove.textContent = "✕";
+        remove.setAttribute("aria-label", "Remove " + entry.name + " from sidebar");
+        remove.title = "Remove from sidebar";
+        remove.onclick = function(event) {
+          event.stopPropagation();
+          hideCatalogBot(entry.name);
+          renderSidebar();
+        };
+        btn.appendChild(remove);
+        btn.onkeydown = function(event) {
+          if (event.target === btn && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); btn.click(); }
+        };
+        btn.onclick = function() {
+          var ensured = ensureCatalogBot(entry);
+          if (ensured) selectAgent(ensured.id);
+        };
+        armyCatalogEl.appendChild(btn);
+      });
+      if (armyShowMoreBtn) {
+        var hasMore = !searchQuery && presetSpecialists.length > 8;
+        armyShowMoreBtn.hidden = !hasMore;
+        armyShowMoreBtn.textContent = armyBotsExpanded
+          ? "Show less"
+          : "Show more (" + (presetSpecialists.length - 8) + ")";
+      }
+    }
+
+    // Populate Codex-style "Recents" section
+    var recentsSection = document.getElementById("recents-section");
+    var recentsList = document.getElementById("recents-list");
+    if (recentsSection && recentsList) {
+      var recentNames = typeof readCatalogPreference === "function" ? readCatalogPreference("piloCatalogRecent", []) : [];
+      var recentBots = [];
+      var seenRecent = new Set();
+      recentNames.forEach(function(name) {
+        var match = agents.find(function(a) { return a.name === name && !a.mergedInto && a.id !== PILO_COMPANION_ID; });
+        if (match && !seenRecent.has(match.id)) { seenRecent.add(match.id); recentBots.push(match); }
+      });
+      agents.forEach(function(a) {
+        if (a.id !== PILO_COMPANION_ID && (isPiloConversation(a) || (a.transcript || []).length) && !seenRecent.has(a.id)) {
+          seenRecent.add(a.id); recentBots.push(a);
+        }
+      });
+      recentsList.innerHTML = "";
+      if (recentBots.length && !searchQuery) {
+        recentsSection.hidden = false;
+        recentBots.slice(0, 30).forEach(function(bot) {
+          var item = document.createElement("button");
+          item.type = "button";
+          item.className = "recent-item" + (bot.id === activeAgentId ? " active" : "");
+          var isBotWorking = Boolean(runTracker.activeFor(bot.id));
+          var lastUserMsg = (bot.transcript || []).slice().reverse().find(function(m) { return m.role === "user"; });
+          var labelText = lastUserMsg
+            ? String(lastUserMsg.html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 42) || displayBotName(bot)
+            : bot.title || displayBotName(bot);
+          item.title = displayBotName(bot) + (labelText !== displayBotName(bot) ? " — " + labelText : "");
+          item.innerHTML =
+            '<span class="recent-item-title">' + esc(labelText) + '</span>' +
+            (isBotWorking ? '<span class="army-bot-spinner" aria-hidden="true"></span>' : (bot.id !== activeAgentId && (bot.transcript || []).length ? '<span class="army-bot-status-dot" aria-hidden="true"></span>' : ''));
+          item.onclick = function() { selectAgent(bot.id); };
+          recentsList.appendChild(item);
+        });
+      } else {
+        recentsSection.hidden = true;
+      }
+    }
+
+    // Sync featured Companion Agent row in sidebar
+    var companionRow = document.getElementById("pilo-companion-row");
+    var companionRowName = document.getElementById("pilo-companion-row-name");
+    var companionBadge = document.getElementById("pilo-companion-badge");
+    if (companionRowName) companionRowName.textContent = getCompanionName();
+    if (companionRow) {
+      var companionActive = activeAgentId === null || isPiloConversation(activeAgent());
+      companionRow.classList.toggle("active", companionActive);
+      var companionBot = agents.find(function(a) { return a.id === PILO_COMPANION_ID; });
+      if (companionBadge) {
+        var hasHistory = companionBot && (companionBot.transcript || []).length > 0;
+        companionBadge.hidden = Boolean(hasHistory || localStorage.getItem("piloCompanionGreeted"));
+      }
+    }
+
+    var catalogSignature = agents.map(function(a) { return a.id + ":" + a.name + ":" + (a.shape || "") + ":" + (a.avatarImage || ""); }).join("|") + "::" + (localStorage.getItem("piloBotIconStyle") || "");
+    if (catalogSignature !== renderSidebar._lastCatalogSignature) {
+      renderSidebar._lastCatalogSignature = catalogSignature;
+      renderWelcomeBotCatalog();
+      renderBotOnboardingPresets();
+    }
     newAgentButton.classList.toggle("active", activeAgentId === null);
   }
 
+  function hideCatalogBot(name) {
+    var hidden = readCatalogPreference("piloHiddenCatalogBots", []);
+    if (hidden.indexOf(name) < 0) hidden.push(name);
+    localStorage.setItem("piloHiddenCatalogBots", JSON.stringify(hidden));
+  }
+
   function deleteAgent(id) {
-    if (deletedBotIds.indexOf(id) < 0) deletedBotIds.push(id);
-    localStorage.setItem("openBotsDeletedIds", JSON.stringify(deletedBotIds));
-    agents = agents.filter(function(a) { return a.id !== id; });
+    var closed = agents.find(function(agent) { return agent.id === id; });
+    if (!closed) return;
+    closed.sidebarHidden = true;
+    hideCatalogBot(closed.name);
     saveAgents();
-    if (activeAgentId === id) {
-      resetNewAgent(true);
-    } else {
-      renderSidebar();
-    }
+    if (activeAgentId === id) selectAgent(ensureCompanionAgent().id);
+    else renderSidebar();
+  }
+
+  function showChatSubject(agent) {
+    var last = agent && (agent.transcript || []).findLast(function(row) { return row.role === "user"; });
+    var template = document.createElement("template");
+    template.innerHTML = last ? last.html : "";
+    document.getElementById("chat-subject").textContent = template.content.textContent.trim().slice(0, 100);
   }
 
   function setChip(name, subtitle, agentObj) {
+    showChatSubject(agentObj);
     if (agentObj) name = displayBotName(agentObj);
     chipName.textContent = name;
     chipMeta.textContent = subtitle || (name === "New Bot" || name === "New Agent" ? "Pick or create a bot" : "Autonomous Bot");
@@ -6681,6 +8314,7 @@ dialog.modal-dialog::backdrop {
     a.transcript = a.transcript || [];
     var record = { role: role, html: html, cls: cls || "" };
     a.transcript.push(record);
+    if (role === "user" && a.id === activeAgentId) showChatSubject(a);
     saveAgents();
     return record;
   }
@@ -7087,12 +8721,30 @@ dialog.modal-dialog::backdrop {
     messages.appendChild(greeting);
   }
 
+  function sanitizeTranscriptHtml(html) {
+    if (!html) return "";
+    var template = document.createElement("template");
+    template.innerHTML = String(html);
+    var blockedTags = template.content.querySelectorAll("script, iframe, object, embed, form, meta, link, base, style");
+    blockedTags.forEach(function(el) { el.remove(); });
+    template.content.querySelectorAll("*").forEach(function(el) {
+      Array.from(el.attributes).forEach(function(attr) {
+        var name = attr.name.toLowerCase();
+        var val = (attr.value || "").trim().toLowerCase();
+        if (name.startsWith("on") || ((name === "href" || name === "src" || name === "xlink:href") && (val.startsWith("javascript:") || val.startsWith("vbscript:") || val.startsWith("data:text/html")))) {
+          el.removeAttribute(attr.name);
+        }
+      });
+    });
+    return template.innerHTML;
+  }
+
   function renderTranscript() {
     messages.innerHTML = "";
     var a = activeAgent();
     ((a && a.transcript) || []).forEach(function(e) {
       var cleanCls = e.cls === "success" ? "" : (e.cls || "");
-      var cleanedHtml = (e.html || "").replace(/^<strong>Done\.<\/strong>\s*/i, "");
+      var cleanedHtml = sanitizeTranscriptHtml((e.html || "").replace(/^<strong>Done\.<\/strong>\s*/i, ""));
       cleanedHtml = cleanedHtml.replace(/(<details\b[^>]*class="step-details"[^>]*?)\sopen(?=[\s>])/g, "$1");
       if (e.role === "agent") {
         var saved = document.createElement("div");
@@ -7128,6 +8780,9 @@ dialog.modal-dialog::backdrop {
   function syncBackNavigation() {
     var back = document.getElementById("app-back-btn");
     back.disabled = !navigationHistory.length;
+    var forward = document.getElementById("app-forward-btn");
+    forward.disabled = !forwardNavigationHistory.length;
+    forward.title = forward.disabled ? "No next view" : "Forward to next view";
     var previous = navigationHistory[navigationHistory.length - 1];
     back.title = !previous ? "You’re on the home screen" : previous.kind === "chat" ? "Back to previous chat" : previous.collection ? "Back to " + (previous.collection === "operator" ? "Operator mode" : previous.collection === "all" ? "All bots" : previous.collection) : "Back to home";
   }
@@ -7135,13 +8790,18 @@ dialog.modal-dialog::backdrop {
     if (navigationRestoring) return;
     var current = navigationView();
     if (navigationKey(current) === destination) return;
+    forwardNavigationHistory.length = 0;
     navigationHistory.push(current);
     if (navigationHistory.length > 50) navigationHistory.shift();
     syncBackNavigation();
   }
-  function navigateBack() {
-    var previous = navigationHistory.pop();
+  function navigateBack() { traverseNavigation(navigationHistory, forwardNavigationHistory); }
+  function navigateForward() { traverseNavigation(forwardNavigationHistory, navigationHistory); }
+  function traverseNavigation(source, destination) {
+    var previous = source.pop();
     if (!previous) return;
+    destination.push(navigationView());
+    if (destination.length > 50) destination.shift();
     navigationRestoring = true;
     try {
       if (previous.kind === "chat" && agents.some(function(bot) { return bot.id === previous.agentId && !bot.deleted; })) selectAgent(previous.agentId);
@@ -7162,12 +8822,31 @@ dialog.modal-dialog::backdrop {
   }
 
   function selectAgent(id) {
+    closeTasksOverview();
     var a = agents.find(function(x) { return x.id === id; });
     if (!a) return;
+    a.sidebarHidden = false;
     rememberNavigation("chat:" + id);
+    var archive = document.getElementById("marketing-previous-chats"); if (archive) archive.remove();
+    if (a.profileId === "marketing") {
+      archive = document.createElement("details"); archive.id = "marketing-previous-chats";
+      refreshMarketingContextSummary(a);
+      var summary = document.createElement("summary"); summary.textContent = "Previous chats"; summary.setAttribute("aria-label","Previous marketing chats"); archive.appendChild(summary);
+      var menu = document.createElement("div"); menu.className = "marketing-history-menu"; archive.appendChild(menu);
+      agents.filter(function(bot) { return bot.mergedInto === a.id; }).forEach(function(bot) {
+        var link = document.createElement("button"); link.type = "button"; link.className = "btn-secondary"; link.textContent = bot.name;
+        link.onclick = function() { selectAgent(bot.id); }; menu.appendChild(link);
+      });
+      document.getElementById("saved-bot-instructions").prepend(archive);
+    }
     a.intent = inferredIntent(a.name, a.description, a.profileId);
     if (!a.description) a.summary = a.intent.summary;
     saveComposerDraft();
+    if (activeAgentId !== id) {
+      taggedDiscussionBots = [];
+      renderTaggedBots();
+      hideBotMentionMenu();
+    }
     activeAgentId = id;
     var catalogRecent = readCatalogPreference("piloCatalogRecent", []).filter(function(name) { return name !== a.name; });
     catalogRecent.unshift(a.name);
@@ -7185,10 +8864,14 @@ dialog.modal-dialog::backdrop {
     toggleBrowserBtn.classList.remove("active");
     if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
     syncLiveBrowserChrome();
-    appEl.classList.add("sidebar-collapsed");
+    if (window.innerWidth <= 960) appEl.classList.add("sidebar-collapsed");
+    appEl.classList.remove("companion-home");
+    var companionChatHeader = document.getElementById("companion-chat-header");
+    if (companionChatHeader) companionChatHeader.hidden = true; // Identity and status already live in the app header.
     welcome.hidden = true;
     messages.hidden = false;
-    var roleLabel = a.description || a.summary || (a.intent.expertise ? a.intent.expertise.split(",")[0] : "Autonomous Bot");
+    var savedSkill = agents.find(function(bot) { return bot.id === a.savedSkillId; });
+    var roleLabel = isPiloConversation(a) ? (savedSkill ? savedSkill.name : a.skillId ? a.skillId.replace(/_/g, " ") : "General agent") : a.profileId === "marketing" ? "Social · SEO · Content · Campaigns" : a.description || a.summary || (a.intent.expertise ? a.intent.expertise.split(",")[0] : "Autonomous Bot");
     setChip(a.name, roleLabel, a);
     document.getElementById("saved-bot-instructions").hidden = !a.description || a.kind === "huddle";
     renderTranscript();
@@ -7200,8 +8883,9 @@ dialog.modal-dialog::backdrop {
     renderSidebar();
     renderQuickStarts(a);
     renderHuddleMembers(a);
-    if (a.kind === "huddle") reconcileOwnerRunFromStatus(a.id);
+    if (a.kind === "huddle" || isPiloConversation(a)) reconcileOwnerRunFromStatus(a.id);
     syncPromptPlaceholder();
+    if(lastModelState) updateExecutionModelNotice();
     if (a.intent && a.intent.url) {
       browserAddress.value = a.intent.url;
     }
@@ -7209,6 +8893,7 @@ dialog.modal-dialog::backdrop {
   }
 
   function resetNewAgent(force) {
+    closeTasksOverview();
     rememberNavigation("catalog:");
     setupSessionOpen = false;
     browserFooter.classList.remove("visible");
@@ -7221,6 +8906,9 @@ dialog.modal-dialog::backdrop {
     workspace.classList.add("empty");
     toggleBrowserBtn.classList.remove("active");
     syncLiveBrowserChrome();
+    appEl.classList.add("companion-home");
+    var companionChatHeader = document.getElementById("companion-chat-header");
+    if (companionChatHeader) companionChatHeader.hidden = true;
     welcome.hidden = false;
     welcome.classList.remove("is-typing");
     catalogCollection = null;
@@ -7305,6 +8993,7 @@ dialog.modal-dialog::backdrop {
   }
 
   function setPanelMode(mode) {
+    closeTasksOverview();
     var isTerm = mode === "terminal";
     var isUtility = mode === "utility";
     if (isTerm || mode === "browser" || isUtility) {
@@ -7347,11 +9036,15 @@ dialog.modal-dialog::backdrop {
     return { model: modelId, provider: provider };
   };
 
+  if (desktopApi && desktopApi.runInBackground) {
+    document.getElementById("desktop-background-settings").hidden = false;
+    document.getElementById("desktop-background-button").onclick = function() { desktopApi.runInBackground(); };
+  }
   var nativeBrowserState = null;
 
   function syncLiveBrowserChrome() {
     scheduleBrowserViewportResize();
-    var panelVisible = workspace.classList.contains("has-browser") && !browserPanelEl.classList.contains("terminal-mode") && !browserPanelEl.classList.contains("artifact-mode") && !browserPanelEl.classList.contains("utility-mode") && !document.querySelector("dialog[open]");
+    var panelVisible = !workspace.classList.contains("tasks-open") && workspace.classList.contains("has-browser") && !browserPanelEl.classList.contains("terminal-mode") && !browserPanelEl.classList.contains("artifact-mode") && !browserPanelEl.classList.contains("utility-mode") && !document.querySelector("dialog[open]");
     var activeNativeTab = nativeBrowserState && Array.isArray(nativeBrowserState.tabs)
       ? nativeBrowserState.tabs.find(function(item) { return item.active; })
       : null;
@@ -7359,7 +9052,17 @@ dialog.modal-dialog::backdrop {
     var nativeHasPage = !nativePoppedOut && (!nativeBrowserState || !Array.isArray(nativeBrowserState.tabs) || nativeBrowserState.tabs.length > 1 || Boolean(activeNativeTab && activeNativeTab.url && activeNativeTab.url !== "about:blank"));
     var useEmbeddedView = Boolean(desktopApi) && embeddedAvailable && currentSessionMode === "embedded" && panelVisible && nativeHasPage;
     browserPanelEl.classList.toggle("embedded-live", useEmbeddedView);
-    if (!workspace.classList.contains("has-browser") || !workspace.classList.contains("chat-collapsed")) appEl.classList.remove("browser-focus");
+    var expanded = workspace.classList.contains("has-browser") && workspace.classList.contains("chat-collapsed");
+    if (!expanded) appEl.classList.remove("browser-focus");
+    dockPaneHeader(workspace.classList.contains("has-browser") && !workspace.classList.contains("tasks-open"));
+    ["browser-expand-btn", "pane-expand-btn"].forEach(function(id) {
+      var control = document.getElementById(id);
+      if (!control) return;
+      control.classList.toggle("active", expanded);
+      control.setAttribute("aria-pressed", String(expanded));
+      control.setAttribute("aria-label", expanded ? "Return to chat and browser" : "Expand browser to full window");
+      control.title = expanded ? "Return to chat and browser (Escape)" : "Expand browser to full window";
+    });
     if (useEmbeddedView) closeBrowserFrames();
     if (!desktopApi) return;
     if (desktopApi.setLiveBrowserVisible) desktopApi.setLiveBrowserVisible(useEmbeddedView);
@@ -7389,6 +9092,28 @@ dialog.modal-dialog::backdrop {
       lastBrowserSize = key;
       remoteInput({ type: "resize", width: width, height: height });
     }, 150);
+  }
+
+  var paneHeaderHome = document.createComment("workspace pane header");
+  var paneHeader = document.getElementById("workspace-pane-bar");
+  paneHeader.before(paneHeaderHome);
+  function dockPaneHeader(expanded) {
+    if (!paneHeader || !paneHeaderHome) return;
+    var top = document.getElementById("topbar");
+    if (expanded && paneHeader.parentNode !== top) top.insertBefore(paneHeader, top.querySelector(".topbar-right"));
+    if (!expanded && paneHeader.parentNode === top) paneHeaderHome.after(paneHeader);
+    if (expanded) alignBrowserTabs();
+  }
+
+  function alignBrowserTabs() {
+    var top = document.getElementById("topbar");
+    if (paneHeader.parentNode !== top || appEl.classList.contains("browser-focus") || window.innerWidth <= 1024) return;
+    var space = browserPanelEl.getBoundingClientRect().left - top.querySelector(".topbar-left").getBoundingClientRect().right;
+    top.style.setProperty("--title-space", Math.max(48, space) + "px");
+  }
+  if (typeof ResizeObserver !== "undefined") {
+    var alignmentObserver = new ResizeObserver(alignBrowserTabs);
+    [workspace, browserPanelEl, document.querySelector(".topbar-left")].forEach(function(el) { alignmentObserver.observe(el); });
   }
 
   function setBrowserExpanded(expanded) {
@@ -7682,6 +9407,13 @@ dialog.modal-dialog::backdrop {
     document.querySelectorAll(".huddle-choice").forEach(function(row) { row.hidden = query && row.textContent.toLowerCase().indexOf(query) < 0; if (!row.hidden) visible++; });
     document.getElementById("huddle-search-empty").hidden = visible > 0 || !query;
   }
+  function huddleCatalog(session) {
+    var catalog = getBotCatalog();
+    if (session) agents.filter(function(bot) { return bot.mergedInto && session.participantIds.indexOf(bot.id) >= 0; }).forEach(function(bot) {
+      catalog.push(Object.assign({},bot,{savedId:bot.id,catalogKey:"saved:"+bot.id}));
+    });
+    return catalog;
+  }
   function openHuddleModal(session) {
     editingHuddleId = session && session.id || null;
     huddleParticipantLimit = null;
@@ -7696,7 +9428,7 @@ dialog.modal-dialog::backdrop {
     document.getElementById("huddle-search").value = "";
     document.getElementById("huddle-search-empty").hidden = true;
     var choices = document.getElementById("huddle-choices"); choices.innerHTML = '<legend class="sr-only">Participants</legend>';
-    getBotCatalog().forEach(function(bot) {
+    huddleCatalog(session).forEach(function(bot) {
       var label = document.createElement("label"); label.className = "huddle-choice";
       var input = document.createElement("input"); input.type = "checkbox"; input.value = bot.catalogKey;
       input.checked = Boolean(session && session.participantIds.indexOf(bot.savedId) >= 0);
@@ -7737,7 +9469,7 @@ dialog.modal-dialog::backdrop {
     if (!name) { error.textContent = "Enter a session name."; return; }
     if (!huddleParticipantLimit || ids.length < 2 || ids.length > huddleParticipantLimit) { error.textContent = "Choose between 2 and " + (huddleParticipantLimit || "the configured maximum") + " bots."; return; }
     if (agents.some(function(bot) { return bot.id !== editingHuddleId && bot.name.toLowerCase() === ("Huddle: " + name).toLowerCase(); })) { error.textContent = "Choose a different session name."; return; }
-    var catalog = getBotCatalog();
+    var catalog = huddleCatalog(agents.find(function(bot) { return bot.id === editingHuddleId; }));
     var entries = ids.map(function(key) { return catalog.find(function(bot) { return bot.catalogKey === key; }); });
     var members = entries;
     if (members.some(function(bot) { return !bot; }) || new Set(members.map(function(bot) { return bot.name.toLowerCase(); })).size !== ids.length) { error.textContent = "Choose available bots with distinct names."; return; }
@@ -7885,16 +9617,19 @@ dialog.modal-dialog::backdrop {
 
   var builtinBotPresets;
   function getBotOnboardingPresets() {
+    document.querySelectorAll(".template-card[data-name]").forEach(function(card) {
+      if (PiloMarketing.isLegacy({name:card.getAttribute("data-name"),profileId:card.getAttribute("data-profile-id")})) card.remove();
+    });
     if (builtinBotPresets) return builtinBotPresets;
     var presets = [];
     var seen = Object.create(null);
     function add(preset) {
       var key = String(preset.name || "").trim().toLowerCase();
-      if (!key || seen[key]) return;
+      if (!key || seen[key] || PiloMarketing.isLegacy(preset)) return;
       seen[key] = true;
       presets.push({ profileId: preset.profileId, name: String(preset.name).trim(), description: String(preset.description || ""), summary: String(preset.summary || ""), consolidates: preset.consolidates, shape: preset.shape || "circle", color: preset.color || "#ff2d3b", avatar: preset.avatar || defaultAvatarImage(preset.name) });
     }
-    LATEST_BOT_PRESETS.forEach(add);
+    LATEST_BOT_PRESETS.filter(function(preset) { return !PiloMarketing.isLegacy(preset); }).forEach(add);
     document.querySelectorAll(".template-card[data-name]").forEach(function(card) {
       add({ name: card.getAttribute("data-name"), profileId: card.getAttribute("data-profile-id") || undefined, description: card.getAttribute("data-desc"), summary: (card.querySelector(".template-copy > span") || {}).textContent, shape: card.getAttribute("data-shape"), color: card.getAttribute("data-color") });
     });
@@ -7902,11 +9637,12 @@ dialog.modal-dialog::backdrop {
     return builtinBotPresets;
   }
   function getBotCatalog() {
-    return PiloBotCatalog.merge(getBotOnboardingPresets(), agents);
+    return PiloBotCatalog.merge(getBotOnboardingPresets(), agents.filter(function(bot) { return !bot.mergedInto && !isPiloConversation(bot); }));
   }
   function ensureCatalogBot(entry) {
+    localStorage.setItem("piloHiddenCatalogBots", JSON.stringify(readCatalogPreference("piloHiddenCatalogBots", []).filter(function(name) { return name !== entry.name; })));
     var existing = entry.savedId && agents.find(function(bot) { return bot.id === entry.savedId && !bot.deleted; });
-    if (existing) return existing;
+    if (existing) { existing.sidebarHidden = false; saveAgents(); return existing; }
     return createAgent(entry.name, entry.description || "", entry.shape || "circle", entry.color || "#1677ff", { profileId: entry.profileId, select: false, render: false });
   }
 
@@ -7973,7 +9709,7 @@ dialog.modal-dialog::backdrop {
   var CATALOG_FEATURED = [
     ["Andrej Karpathy", "AI & engineering"], ["Addy Osmani", "Software & UX"],
     ["Mark Zuckerberg", "Product & strategy"], ["Alex Hormozi", "Offers & growth"],
-    ["Blog Writer", "Content & storytelling"], ["Ads Specialist (Google, Meta & more)", "Campaigns & conversion"],
+    ["Marketing", "Social, SEO, content & campaigns"],
     ["Research Agent", "Research & insights"], ["Founder Operator", "Planning & execution"],
     ["Alexandr Wang", "AI & data"], ["Inspired by Sabri Suby", "Sales & funnels"],
     ["Bot Creator", "Build a custom bot"], ["Chief Marketing Officer", "Marketing strategy"],
@@ -8450,6 +10186,7 @@ dialog.modal-dialog::backdrop {
       if (faviconEl) faviconEl.onerror = function() { faviconEl.remove(); };
       el.onclick = function(e) {
         if (e.target.closest(".browser-tab-close")) return;
+        if (typeof window.__piloSetPanelMode === "function") window.__piloSetPanelMode("browser");
         remoteInput({ type: "switch_tab", index: tab.index });
       };
       el.addEventListener("auxclick", function(e) {
@@ -8467,23 +10204,13 @@ dialog.modal-dialog::backdrop {
       }
       container.appendChild(el);
     });
-    var addBtn = document.createElement("button");
-    addBtn.type = "button";
-    addBtn.className = "browser-tab-new";
-    addBtn.title = "New tab (⌘T)";
-    addBtn.setAttribute("aria-label", "New tab");
-    addBtn.textContent = "+";
-    addBtn.onclick = function() {
-      remoteInput({ type: "new_tab", url: "about:blank" });
-      if (browserAddress) { browserAddress.value = ""; browserAddress.focus(); }
-    };
-    container.appendChild(addBtn);
     if (usesNativeBrowser()) {
       var popoutBtn = document.createElement("button");
       popoutBtn.type = "button";
-      popoutBtn.className = "browser-tab-action";
+      popoutBtn.className = "pane-bar-btn";
       popoutBtn.title = poppedOut ? "Dock browser back into Pilo" : "Pop out browser into its own window";
-      popoutBtn.textContent = poppedOut ? "Dock" : "Pop out";
+      popoutBtn.setAttribute("aria-label", popoutBtn.title);
+      popoutBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/></svg>';
       popoutBtn.onclick = function() { remoteInput({ type: "popout", enabled: !poppedOut }); };
       container.appendChild(popoutBtn);
     }
@@ -8742,7 +10469,7 @@ dialog.modal-dialog::backdrop {
         "- [YOU] \"" + currentAgent.name + "\" — " + botExpertiseLine(currentAgent)
       );
     }
-    var peerBots = agents.filter(function(a) { return !a.deleted && a.kind !== "huddle" && (!currentAgent || a.id !== currentAgent.id) && (!currentAgent || currentAgent.kind !== "huddle" || currentAgent.participantIds.indexOf(a.id) >= 0); });
+    var peerBots = agents.filter(function(a) { return !a.deleted && (!a.mergedInto || currentAgent && currentAgent.kind === "huddle") && a.kind !== "huddle" && (!currentAgent || a.id !== currentAgent.id) && (!currentAgent || currentAgent.kind !== "huddle" || currentAgent.participantIds.indexOf(a.id) >= 0); });
     if (peerBots.length === 0) {
       lines.push("- No saved peer bots are available in this workspace. Ask the user to add the intended bot; do not invent a target or create a generic replacement.");
     } else {
@@ -8892,17 +10619,23 @@ dialog.modal-dialog::backdrop {
   function buildAgentRunPayload(task, approvedCategories, collaborationContext, agent) {
     var memory = conversationMemoryPayload(agent);
     var huddleIds = agent && agent.kind === "huddle" ? agent.participantIds.slice() : undefined;
-    var roster = agents.filter(function(bot) { return bot.kind !== "huddle" && (!huddleIds || huddleIds.indexOf(bot.id) >= 0); });
+    var pilo = isPiloConversation(agent);
+    var savedSkill = pilo && agents.find(function(bot) { return bot.id === agent.savedSkillId; });
+    var roster = pilo ? [] : agents.filter(function(bot) { return !isPiloConversation(bot) && bot.kind !== "huddle" && (huddleIds ? huddleIds.indexOf(bot.id) >= 0 : !bot.mergedInto); });
     return {
       huddleParticipantIds: huddleIds,
       task: task, sessionMode: currentSessionMode, botName: agent && agent.name,
+      conversationId: pilo ? agent.id : undefined,
+      skillId: (agent && agent.skillId) || undefined,
+      reasoningEffort:document.getElementById("composer-reasoning-select").value||undefined,
       expertise: agent && agent.intent && agent.intent.expertise,
       profileId: agent && agent.profileId,
-      botInstructions: agent && agent.description,
+      inheritedMarketingBots: agent && (agent.profileId === "marketing" || pilo) ? agents.filter(function(bot) { return pilo ? Boolean(bot.mergedInto) : bot.mergedInto === agent.id; }).map(function(bot) { return {name:bot.name,profileId:bot.profileId}; }) : undefined,
+      botInstructions: savedSkill ? "Selected skill: " + savedSkill.name + ". Use its expertise within the Pilo conversation.\n" + savedSkill.description : agent && agent.description,
       workspaceBots: roster.map(function(bot) { return { id: bot.id, name: bot.name, profileId: bot.profileId, botInstructions: bot.description || "", expertise: botExpertiseLine(bot) }; }),
       initialUrl: (agent && agent.intent && agent.intent.url) || browserAddress.value || "about:blank",
       scheduleTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      collaborationContext: [buildWorkspaceBotsContext(agent), collaborationContext || ""].filter(Boolean).join("\n\n"),
+      collaborationContext: [pilo ? "" : buildWorkspaceBotsContext(agent), collaborationContext || ""].filter(Boolean).join("\n\n"),
       conversationTurns: memory.conversationTurns, conversationArtifacts: memory.conversationArtifacts,
       conversationResetAt: Number(agent && agent.conversationResetAt) || 0,
       approvedCategories: huddleIds ? [] : approvedCategories || [], autoApprove: huddleIds ? false : autoApproveEnabled,
@@ -8946,7 +10679,7 @@ dialog.modal-dialog::backdrop {
     var agent = agents.find(function(a) { return a.id === ownerId; });
     if (!agent || runTracker.activeFor(ownerId)) return Promise.resolve();
     return fetch("/api/status").then(readResponse).then(function(st) {
-      var match = (st.activeRuns || []).find(function(run) { return (run.conversationBotName || run.botName || "") === agent.name; });
+      var match = (st.activeRuns || []).find(function(run) { return run.conversationId ? run.conversationId === ownerId : (!isPiloConversation(agent) || ownerId === PILO_COMPANION_ID) && (run.conversationBotName || run.botName || "") === agent.name; });
       if (!match || !match.runId) {
         var discussion = (st.activeDiscussions || []).find(function(item) { return item.coordinator === agent.name; });
         if (discussion && discussion.runId) {
@@ -8963,7 +10696,8 @@ dialog.modal-dialog::backdrop {
     (data.jobs || []).filter(function(job) { return job.status === "queued" || job.status === "running"; }).forEach(function(job) {
       if (queuedRunsAfterActive.some(function(item) { return item.serverJobId === job.id; })) return;
       var input = job.input || {};
-      var agent = agents.find(function(item) { return item.name === input.botName; }) || activeAgent();
+      var agent = agents.find(function(item) { return input.conversationId ? item.id === input.conversationId : (!isPiloConversation(item) || item.id === PILO_COMPANION_ID) && item.name === input.botName; });
+      if (!agent) return; // Never attach an unknown job to whichever chat happens to be open.
       var item = { id: "restored-" + job.id, serverJobId: job.id, task: input.task || "", displayText: formatQueueDisplay(input.task || "Restored queued task"), approvedCategories: input.approvedCategories || [], collaborationContext: input.collaborationContext || "", runAgentOverride: agent, conversationAgentId: agent && agent.id, recovered: true };
       if (job.status === "running" && job.runId) {
         attachQueueItemToRun(item, job);
@@ -9007,10 +10741,21 @@ dialog.modal-dialog::backdrop {
     if (control && document.activeElement === prompt) event.preventDefault();
   });
 
+  function renderActionPlan(event) {
+    var steps = event.toolInput && event.toolInput.steps;
+    if (event.toolName !== "update_plan" || !event.ok || !Array.isArray(steps)) return "";
+    var labels = {pending:"Pending", in_progress:"Working", completed:"Done", blocked:"Blocked"};
+    return '<ol class="run-plan" aria-label="Action plan">' + steps.map(function(step) {
+      if (!step || !Object.hasOwn(labels, step.status)) return "";
+      return '<li><span class="plan-state ' + esc(step.status) + '">' + labels[step.status] + '</span><span>' +
+        esc(step.action) + (step.status === "blocked" ? " — " + esc(step.evidence) : "") + '</span></li>';
+    }).join("") + "</ol>";
+  }
+
   function runStepActivity(event) {
     var tool = String(event.toolName || "");
     var stepText = String(event.message || event.toolName || "").trim();
-    return tool === "web_search" ? "Searching the web"
+    return tool === "update_plan" ? "Updating the action plan" : tool === "web_search" ? "Searching the web"
         : tool === "navigate" ? "Opening a page"
         : tool === "extract_page_data" ? "Reading the page"
         : tool === "run_terminal_command" ? "Working in the terminal"
@@ -9062,8 +10807,14 @@ dialog.modal-dialog::backdrop {
 
   function receiveTrackedRunEvent(record, event) {
     var owner = agents.find(function(agent) { return agent.id === record.ownerId; });
-    if (!owner) return;
+    if (!owner || (event.conversationId && event.conversationId !== owner.id)) return;
     if ((event.conversationResetAt || 0) < (owner.conversationResetAt || 0)) return;
+    if(event.type === "terminal") {
+      if(event.terminationReason === "provider_credit_exhausted") owner.modelBlockReason = "Provider API credits are exhausted. Add credits or choose another configured provider, then retry. Chats and existing artifacts are preserved.";
+      else if(event.success) delete owner.modelBlockReason;
+      saveAgents();
+      if(owner.id === activeAgentId) updateExecutionModelNotice();
+    }
     updateHuddleProgress(owner, record, event);
     if (event.type === "step") record.lastStep = event;
     if (event.type === "privileged_approval_resolved" || event.type === "human_verification_resolved") record.pendingRendered = false;
@@ -9098,7 +10849,8 @@ dialog.modal-dialog::backdrop {
           (event.artifactUrl ? ' <a href="' + esc(event.artifactUrl) + '" download>Download artifact</a>' : "") + '</span></div>');
         record.stepRows = record.stepRows.slice(-50);
         var bgStepSpeaker = owner.kind === "huddle" && availableHuddleBots(owner).some(function(bot) { return bot.name === record.botName; }) ? record.botName : "";
-        var markup = '<details class="step-details"' + (bgStepSpeaker ? ' data-huddle-speaker="' + esc(bgStepSpeaker) + '"' : '') + '><summary><span class="step-badge">' + record.stepRows.length + ' steps</span> Background work</summary><div class="step-items-list">' + record.stepRows.join("") + '</div></details>';
+        record.planMarkup = renderActionPlan(event) || record.planMarkup || "";
+        var markup = record.planMarkup + '<details class="step-details"'  + (bgStepSpeaker ? ' data-huddle-speaker="' + esc(bgStepSpeaker) + '"' : '') + '><summary><span class="step-badge">' + record.stepRows.length + ' steps</span> Background work</summary><div class="step-items-list">' + record.stepRows.join("") + '</div></details>';
         if (!record.backgroundStepRecord) record.backgroundStepRecord = persistMessage("agent", markup, "step-feed");
         else { record.backgroundStepRecord.html = markup; saveAgents(); }
       }
@@ -9664,6 +11416,13 @@ dialog.modal-dialog::backdrop {
         }
         if (followLatest) messages.scrollTop = messages.scrollHeight;
       }
+      var planMarkup = renderActionPlan(e);
+      if (planMarkup) {
+        var previousPlan = liveStepFeedBubble.querySelector(".run-plan");
+        if (previousPlan) previousPlan.remove();
+        liveStepFeedBubble.insertAdjacentHTML("afterbegin", planMarkup);
+        if (followLatest) messages.scrollTop = messages.scrollHeight;
+      }
       // Persist the grouped feed while streaming so reloads and follow-ups retain every step.
       var savedSteps = liveStepFeedBubble.cloneNode(true);
       savedSteps.querySelectorAll("details").forEach(function(details) { details.removeAttribute("open"); });
@@ -10037,8 +11796,8 @@ dialog.modal-dialog::backdrop {
       if (dockBtn) dockBtn.onclick = function() { remoteInput({ type: "popout", enabled: false }); };
       return;
     }
-    if (emptyTitle) emptyTitle.textContent = "Your browser is ready";
-    if (emptyCopy) emptyCopy.textContent = "Enter a website above, or ask your bot to open a page here.";
+    if (emptyTitle) emptyTitle.textContent = usesNativeBrowser() && nativeBrowserState ? "In-app browser connected" : "Your browser is ready";
+    if (emptyCopy) emptyCopy.textContent = usesNativeBrowser() && nativeBrowserState ? "No page is open yet. Enter a website above, or ask your bot to open it." : "Enter a website above, or ask your bot to open a page here.";
     var recent = loadRecentSites();
     var items = recent.length ? recent : DEFAULT_QUICK_SITES;
     box.innerHTML = "";
@@ -10134,7 +11893,7 @@ dialog.modal-dialog::backdrop {
       { label: "Toggle Local Terminal", meta: "⌘J", run: function() { if (toggleTerminalBtn) toggleTerminalBtn.click(); } },
       { label: "Switch Browser Profile", meta: "Profiles", run: function() { document.getElementById("browser-profiles-btn").click(); } },
       { label: "Settings & Models", meta: "Settings", run: function() { document.getElementById("header-settings-btn").click(); } },
-      { label: "Scheduled Tasks", meta: "Schedules", run: function() { document.getElementById("header-schedule-btn").click(); } },
+      { label: "Scheduled Tasks", meta: "Schedules", run: function() { showTasksOverview(); } },
       { label: "Create New Bot", meta: "Bot", run: function() { openCreateBotModal(); } }
     ];
     if (usesNativeBrowser()) {
@@ -10157,7 +11916,7 @@ dialog.modal-dialog::backdrop {
     }
     if (Array.isArray(agents)) {
       agents.forEach(function(agent) {
-        if (!agent || !agent.id || !agent.name) return;
+        if (!agent || !agent.id || !agent.name || agent.mergedInto) return;
         items.push({
           label: agent.name,
           meta: "Bot",
@@ -10206,7 +11965,10 @@ dialog.modal-dialog::backdrop {
   if (cmdPaletteInput) {
     cmdPaletteInput.addEventListener("input", function() { cmdPaletteIndex = 0; renderCommandPalette(); });
     cmdPaletteInput.addEventListener("keydown", function(e) {
-      if (e.key === "ArrowDown") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cmdPaletteModal.close();
+      } else if (e.key === "ArrowDown") {
         e.preventDefault();
         if (cmdPaletteItems.length) { cmdPaletteIndex = (cmdPaletteIndex + 1) % cmdPaletteItems.length; renderCommandPalette(); }
       } else if (e.key === "ArrowUp") {
@@ -10374,8 +12136,7 @@ dialog.modal-dialog::backdrop {
       chip.className = "attachment-chip";
       chip.innerHTML = (file.type === "image" ? '<img src="' + esc(file.url) + '" alt="Image attachment" style="width:44px;height:44px;object-fit:cover;border-radius:6px;">' : "") + esc(file.name) + (file.type === "project" ? " · " + file.fileCount + " indexed source files" : "") + " · " + Math.ceil(file.size / 1024) + ' KB <button type="button" aria-label="Remove">✕</button>';
       chip.querySelector("button").onclick = function() {
-        attachments.splice(idx, 1);
-        renderAttachments();
+        storeAttachmentDraft(activeAgentId || "new-bot", attachments.filter(function(_, index) { return index !== idx; }));
       };
       list.appendChild(chip);
     });
@@ -10409,6 +12170,7 @@ dialog.modal-dialog::backdrop {
     if (files.length + attachments.length > 8 || files.filter(function(file) { return /^image\//.test(file.type); }).length + attachments.filter(function(file) { return file.type === "image"; }).length > 4) {
       status.textContent = "Attach up to 8 files, including at most 4 images."; return Promise.resolve();
     }
+    var owner = activeAgentId || "new-bot";
     attachmentUploads++;
     status.textContent = "Preparing attachments…";
     return Promise.resolve().then(function() {
@@ -10429,8 +12191,7 @@ dialog.modal-dialog::backdrop {
     }).then(function(files) {
       return fetch("/api/attachments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({files: files}) });
     }).then(readResponse).then(function(body) {
-      attachments = attachments.concat(body.attachments || []);
-      renderAttachments();
+      storeAttachmentDraft(owner, (attachmentDrafts[owner] || []).concat(body.attachments || []));
       status.textContent = "Attached. Images will be inspected; text will be saved as searchable source notes when sent.";
     }).catch(function(error) { status.textContent = error.message; }).finally(function() { attachmentUploads--; });
   }
@@ -10462,6 +12223,7 @@ dialog.modal-dialog::backdrop {
   async function addProjectFolder(selectedFiles, selectedConfig, skippedDirectories) {
     if (attachmentUploads) { status.textContent = "Please wait for the current attachments to finish."; return; }
     if (attachments.length >= 8) { status.textContent = "Attach up to 8 items at a time; a project folder counts as one."; return; }
+    var owner = activeAgentId || "new-bot";
     attachmentUploads++;
     status.textContent = "Preparing project folder…";
     try {
@@ -10496,15 +12258,14 @@ dialog.modal-dialog::backdrop {
       var body = await fetch("/api/attachments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ files: [{ name: name, projectFiles: sourceFiles, skipped: skipped }] }) }).then(readResponse);
       var project = body.attachments && body.attachments[0];
       if (!project || project.type !== "project") throw new Error("The project folder could not be imported.");
-      attachments.push(project);
-      renderAttachments();
+      storeAttachmentDraft(owner, (attachmentDrafts[owner] || []).concat(project));
       status.textContent = "Project indexed: " + project.fileCount + " source files" + (project.skipped ? "; " + project.skipped + " files excluded" : "") + (skippedDirectories ? "; " + skippedDirectories + " dependency/cache directories skipped" : "") + ". This bot can reuse the saved snapshot on follow-up messages.";
     } catch (error) { status.textContent = error.message || "Could not import the project folder."; }
     finally { attachmentUploads--; document.getElementById("project-folder-input").value = ""; }
   }
 
   function clearAttachments() {
-    attachments = [];
+    storeAttachmentDraft(activeAgentId || "new-bot", []);
     document.getElementById("attachment-input").value = "";
     document.getElementById("project-folder-input").value = "";
     renderAttachments();
@@ -10592,6 +12353,7 @@ dialog.modal-dialog::backdrop {
     menu.style.top = (top - composerBox.top) + "px";
   }
   function renderBotMentionMenu(query) {
+    if (isPiloConversation(activeAgent())) { hideBotMentionMenu(); return; }
     var menu = document.getElementById("bot-mention-menu");
     if (!menu) return;
     var matches = mentionCandidates(query);
@@ -10747,49 +12509,34 @@ dialog.modal-dialog::backdrop {
     }
 
     if (!activeAgentId) {
-      // Check if user mentioned an existing bot in their prompt from the welcome screen
-      var matchedExisting = findPeerBotByQuery(value, null);
-      var looksLikeTaskOrQuestion =
-        value.length > 36 ||
-        /^\$\s+|https?:\/\/|youtu\.?be|youtube\.com|\?|\b(understand|summarize|explain|write|build|create|search|find|analyze|calculate|open|go to|how|what|why|run|terminal|shell|git|ls|node|python|npm|bot|bots)\b/i.test(value);
-      if (matchedExisting && looksLikeTaskOrQuestion) {
-        selectAgent(matchedExisting.id);
-        quickStarts.hidden = true;
-      } else if (looksLikeTaskOrQuestion) {
-        var isYt = /youtu\.?be|youtube\.com|youtube|video/i.test(value);
-        var isTerm = /^\$\s+|\b(terminal|shell|git |ls |node |python3? |npm |npx )\b/i.test(value);
-        var autoName = isYt
-          ? "YouTube Concept Learner"
-          : isTerm
-          ? "All-in-one Coder / Engineer"
-          : "Codex & Browser Agent";
-        var autoDesc = isYt
-          ? "Understand YouTube videos headlessly (like Codex) and apply their concepts into code, notes, or answers."
-          : isTerm
-          ? "Execute local shell/terminal commands behind the browser with zero cloud needed."
-          : "Autonomous local terminal, Codex & on-demand browser specialist.";
-        if (isTerm) {
-          var engineeringEntry = getBotCatalog().find(function(entry) { return entry.profileId === "systems-architect"; });
-          selectAgent(ensureCatalogBot(engineeringEntry).id);
-        } else createAgent(autoName, autoDesc, "circle", isYt ? "#ff2d3b" : "#1677ff");
-        quickStarts.hidden = true;
-        // Fall through to execute the user's message immediately!
-      } else {
-        openCreateBotModal({ name: value });
+      // Allow natural-language naming of the companion agent directly from the composer
+      var renameMatch = /^(?:call yourself|your name is|i(?:'ll| will) call you|rename yourself(?:\s+to)?|name yourself)\s+["']?([a-zA-Z0-9][a-zA-Z0-9 _.-]{0,26})["']?[.!?]*$/i.exec(value);
+      if (renameMatch && typeof setCompanionName === "function") {
+        setCompanionName(renameMatch[1].trim());
         clearAttachments();
+        status.textContent = "Renamed your companion agent to " + getCompanionName() + ".";
         return;
       }
+      // The Pilo composer always belongs to Pilo. Naming a capability is not a chat switch.
+      var companion = ensureCompanionAgent();
+      var pendingAttachments = attachments;
+      selectAgent(companion.id);
+      if (pendingAttachments.length) {
+        storeAttachmentDraft("new-bot", []);
+        storeAttachmentDraft(companion.id, pendingAttachments);
+      }
+      quickStarts.hidden = true;
     }
 
     var source = activeAgent();
     var match =
       /^\/delegate\s+(.+?)\s*:\s*([\s\S]+)$/i.exec(value) ||
       /^(?:delegate\s+to|hand\s*off\s+to|ask|tell)\s+(.+?)\s+(?:to|:)\s+([\s\S]+)$/i.exec(value);
-    var naturalHandoff = !match ? parseNaturalHandoff(value, source) : null;
+    var naturalHandoff = !match && !isPiloConversation(source) ? parseNaturalHandoff(value, source) : null;
     if (naturalHandoff) {
       match = [value, naturalHandoff.target.name, naturalHandoff.task];
     }
-    if (match) {
+    if (match && !isPiloConversation(source)) {
       var target = findPeerBotByQuery(match[1].trim(), source && source.id);
       if (target) {
         appendMessage("user", userMessageWithAttachments(displayValue));
@@ -10817,6 +12564,60 @@ dialog.modal-dialog::backdrop {
   }
 
   // Schedule Modal & Management
+  function refreshMarketingContextSummary(bot, force) {
+    if (!bot || bot.profileId !== "marketing" || marketingSummaryLoads[bot.id] || (!force && bot.marketingMergeSummaryVersion >= 2 && bot.marketingMergeSummaryComplete)) return;
+    marketingSummaryLoads[bot.id] = true;
+    var endpoints=["/api/schedules","/api/workflows","/api/run/jobs"];
+    Promise.allSettled(endpoints.map(function(url){return fetch(url).then(readResponse);})).then(function(results){
+      if (agents.indexOf(bot)<0) return;
+      var records={}, unavailable=[];
+      results.forEach(function(result,index){if(result.status==="fulfilled")Object.assign(records,result.value);else unavailable.push(["schedules","workflows","jobs"][index]);});
+      var summary=PiloMarketing.taskSummary(agents,bot.id,records);
+      var html='<section class="marketing-merge-card"><h3>Your marketing context is here</h3><p>Earlier conversations, role instructions, saved files and assignments are preserved and available on demand. I can use that context to continue your marketing work here.</p><p class="marketing-context-counts">' + summary.sources.length + ' previous bots · ' + summary.messageCount + ' saved messages · ' + summary.artifactCount + ' linked files</p>';
+      html+='<h4>Tasks carried forward ('+summary.tasks.length+')</h4><p class="marketing-task-note">Recorded statuses come from saved task records. Requests found only in chat have an unverified status.</p>';
+      if(summary.tasks.length) html+='<div class="marketing-task-scroll"><table><thead><tr><th>Task</th><th>From</th><th>Status</th></tr></thead><tbody>'+summary.tasks.map(function(task){return '<tr><td>'+esc(task.task)+'<small>'+esc(task.type)+(task.nextRunAt?' · '+esc(new Date(task.nextRunAt).toLocaleString()):'')+'</small></td><td>'+esc(task.bot)+'</td><td>'+esc(task.status==='unverified'?'Status unverified':task.status)+'</td></tr>';}).join('')+'</tbody></table></div>';
+      else html+='<p>No inherited tasks were found in the available records.</p>';
+      if(unavailable.length)html+='<p class="marketing-task-note">Could not load '+esc(unavailable.join(', '))+'. Refresh to retry; this list may be incomplete.</p>';
+      html+='<div class="marketing-merge-actions"><button type="button" data-marketing-refresh="'+esc(bot.id)+'">Refresh tasks</button><button type="button" data-marketing-reviewed="'+esc(bot.id)+'">Mark reviewed</button></div></section>';
+      bot.transcript=bot.transcript||[];
+      var previous=bot.transcript.find(function(turn){return turn.cls==="marketing-context-summary";});
+      if(previous)previous.html=html;else bot.transcript.push({role:"agent",html:html,cls:"marketing-context-summary"});
+      if(bot.marketingMergeSummaryVersion!==2)bot.marketingMergeSummaryUnread=true;
+      bot.marketingMergeSummaryVersion=2;bot.marketingMergeSummaryComplete=!unavailable.length;
+      saveAgents();if(activeAgentId===bot.id)renderTranscript();renderSidebar();
+    }).finally(function(){delete marketingSummaryLoads[bot.id];});
+  }
+  messages.addEventListener("click",function(event){
+    var reviewed=event.target.closest("[data-marketing-reviewed]");
+    var refresh=event.target.closest("[data-marketing-refresh]");
+    var id=reviewed?reviewed.dataset.marketingReviewed:refresh?refresh.dataset.marketingRefresh:null;
+    var bot=agents.find(function(bot){return bot.id===id&&bot.profileId==="marketing";});
+    if(!bot)return;
+    if(refresh)refreshMarketingContextSummary(bot,true);
+    else {bot.marketingMergeSummaryUnread=false;saveAgents();renderSidebar();reviewed.textContent="Reviewed";}
+  });
+  document.addEventListener("pointerdown",function(event){var menu=document.getElementById("marketing-previous-chats");if(menu&&!menu.contains(event.target))menu.open=false;});
+  document.addEventListener("keydown",function(event){if(event.key==="Escape"){var menu=document.getElementById("marketing-previous-chats");if(menu)menu.open=false;}});
+  function closeTasksOverview() {
+    if (!workspace || !workspace.classList.contains("tasks-open")) return;
+    workspace.classList.remove("tasks-open");
+    syncLiveBrowserChrome();
+  }
+  function showTasksOverview() {
+    setBrowserExpanded(false);
+    workspace.classList.add("tasks-open");
+    syncLiveBrowserChrome();
+    loadSchedulesList();
+  }
+  function renderTasksTable(list) {
+    var target = document.getElementById("tasks-table-content");
+    if (!list.length) { target.innerHTML = '<p class="tasks-empty">No scheduled tasks yet. Create a task to get started.</p>'; return; }
+    target.innerHTML = '<table class="tasks-table"><thead><tr><th>Task</th><th>Bot</th><th>Next run</th><th>Repeat</th><th>Status</th></tr></thead><tbody>' + list.map(function(item) {
+      var repeat = item.recurrenceType === "daily" ? "Daily" : item.recurrenceMinutes ? "Every " + item.recurrenceMinutes + " min" : "Once";
+      return '<tr><td>' + esc(item.task) + '</td><td>' + esc(item.botName || "Scheduled Agent") + '</td><td>' + esc(new Date(item.nextRunAt).toLocaleString()) + '</td><td>' + esc(repeat) + '</td><td>' + esc(item.status || "scheduled") + '</td></tr>';
+    }).join("") + '</tbody></table>';
+  }
+  document.getElementById("tasks-new-button").onclick = function() { openScheduleModal(); };
   function openScheduleModal() {
     var modal = document.getElementById("schedule-modal");
     var taskInput = document.getElementById("sched-task");
@@ -10855,6 +12656,7 @@ dialog.modal-dialog::backdrop {
       .then(readResponse)
       .then(function(body) {
         var list = body.schedules || [];
+        renderTasksTable(list);
         if (!list.length) {
           container.innerHTML = '<div style="color:var(--muted);font-size:12px;">No scheduled tasks yet.</div>';
           return;
@@ -10924,7 +12726,7 @@ dialog.modal-dialog::backdrop {
           container.appendChild(section);
         });
       })
-      .catch(function() {});
+      .catch(function() { document.getElementById("tasks-table-content").textContent = "Could not load tasks. Open Tasks again to retry."; });
   }
 
   document.getElementById("schedule-form").addEventListener("submit", function(e) {
@@ -10951,6 +12753,10 @@ dialog.modal-dialog::backdrop {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         botName: agent.name,
+        conversationId: isPiloConversation(agent) ? agent.id : undefined,
+        skillId: agent.skillId,
+        model:document.getElementById("composer-model-select").value,
+        reasoningEffort:document.getElementById("composer-reasoning-select").value||undefined,
         expertise: agent.intent && agent.intent.expertise,
         task: task + attachmentContext(),
         runAt: new Date(whenVal).toISOString(),
@@ -10964,6 +12770,7 @@ dialog.modal-dialog::backdrop {
       .then(readResponse)
       .then(function(body) {
         document.getElementById("schedule-modal").close();
+        loadSchedulesList();
         if (activeAgentId) {
           appendMessage(
             "agent",
@@ -10987,6 +12794,7 @@ dialog.modal-dialog::backdrop {
   // Model & Settings
   var modelSelect = document.getElementById("model-select");
   var composerModelSelect = document.getElementById("composer-model-select");
+  document.getElementById("choose-model-button").onclick = function() { document.getElementById("model-choice-modal").showModal(); };
   var lastModelState = null;
   var providerSetupDirty = false;
   function loadProviderSetup(providerId) {
@@ -11010,7 +12818,8 @@ dialog.modal-dialog::backdrop {
     var provider = entry && entry.provider || (/^claude-cli/.test(id) ? "claude-cli" : /^ollama:/.test(id) ? "ollama" : /^claude/i.test(id) ? "anthropic" : /^grok/i.test(id) ? "xai" : "openai");
     var configured = { openai: lastModelState.hasOpenAiKey, anthropic: lastModelState.hasAnthropicKey, xai: lastModelState.hasXaiKey, "claude-cli": lastModelState.hasClaudeCli };
     (lastModelState.providers || []).forEach(function(item) { configured[item.id] = item.configured; });
-    var message = id === "local-engine" ? "Local Engine runs tools only. Bot discussions and conversational analysis need a configured language model."
+    var modelOwner = activeAgent();
+    var message = modelOwner && modelOwner.modelBlockReason ? modelOwner.modelBlockReason : id === "local-engine" ? "Local Engine runs tools only. Bot discussions and conversational analysis need a configured language model."
       : configured[provider] === false ? "The selected model is not configured. Open Settings to connect its provider; it will not be replaced by Local Engine." : "";
     var text = document.getElementById("execution-model-notice-text");
     if (text.textContent !== message) text.textContent = message;
@@ -11029,11 +12838,12 @@ dialog.modal-dialog::backdrop {
     var selected = localStorage.getItem("agentFireworksModel") || configuredDefaultModel;
     [modelSelect, composerModelSelect].forEach(function(select) {
       select.textContent = "";
-      (state.models || []).forEach(function(model) {
+      var groups=Object.create(null);
+      (state.models || []).slice().sort(function(a,b) { return String(a.provider).localeCompare(String(b.provider)) || String(a.version || "").localeCompare(String(b.version || ""),undefined,{numeric:true}) || String(a.label || a.id).localeCompare(String(b.label || b.id)); }).forEach(function(model) {
         var option = document.createElement("option");
         option.value = model.id;
         option.textContent = model.label || model.id;
-        select.appendChild(option);
+        if(model.version){var key=model.provider+":"+model.version;if(!groups[key]){groups[key]=document.createElement("optgroup");groups[key].label=(model.provider==="openai"?"OpenAI · GPT ":model.provider+" · ")+model.version;select.appendChild(groups[key]);}groups[key].appendChild(option);}else select.appendChild(option);
       });
       ensureModelOption(select, selected);
       select.value = selected;
@@ -11050,6 +12860,7 @@ dialog.modal-dialog::backdrop {
     document.getElementById("provider-connection-status").textContent = "OpenAI: " + (state.hasOpenAiKey ? "key configured" : "needs a key") +
       " · Anthropic: " + (state.hasAnthropicKey ? "key configured" : "needs a key") + " · xAI: " + (state.hasXaiKey ? "key configured" : "needs a key");
     updateExecutionModelNotice();
+    renderReasoningEfforts();
   }
   function openModelConnectionSettings(provider) {
     if (!provider && lastModelState) {
@@ -11066,6 +12877,18 @@ dialog.modal-dialog::backdrop {
     var field = provider === "anthropic" ? "settings-anthropic-key" : provider === "xai" ? "settings-xai-key" : "settings-openai-key";
     document.getElementById(field).focus();
   }
+  function renderReasoningEfforts() {
+    var select=document.getElementById("composer-reasoning-select");
+    var id=composerModelSelect.value;
+    var model=(lastModelState&&lastModelState.models||[]).find(function(model){return model.id===id;});
+    var levels=model&&model.reasoningEfforts||[];
+    var saved;try{saved=JSON.parse(localStorage.getItem("piloReasoningByModel")||"{}");}catch(_){saved={};}
+    select.replaceChildren();var option=document.createElement("option");option.value="";option.textContent="Provider default";select.appendChild(option);
+    var labels={none:"None",minimal:"Minimal",low:"Low",medium:"Medium",high:"High",xhigh:"Extra high",max:"Maximum"};
+    levels.forEach(function(level){var option=document.createElement("option");option.value=level;option.textContent=labels[level]||level;select.appendChild(option);});
+    select.disabled=!levels.length;select.value=levels.indexOf(saved[id])>=0?saved[id]:"";
+  }
+  document.getElementById("composer-reasoning-select").onchange=function(){var saved;try{saved=JSON.parse(localStorage.getItem("piloReasoningByModel")||"{}");}catch(_){saved={};}saved[composerModelSelect.value]=this.value;localStorage.setItem("piloReasoningByModel",JSON.stringify(saved));};
   document.getElementById("execution-model-settings").onclick = function() { openModelConnectionSettings(); };
   var savedModel = localStorage.getItem("agentFireworksModel");
   if (savedModel) {
@@ -11074,13 +12897,17 @@ dialog.modal-dialog::backdrop {
     modelSelect.value = composerModelSelect.value = savedModel;
   }
   modelSelect.addEventListener("change", function() {
+    if(activeAgent()) {delete activeAgent().modelBlockReason;saveAgents();}
     localStorage.setItem("agentFireworksModel", modelSelect.value);
     composerModelSelect.value = modelSelect.value;
+    renderReasoningEfforts();
     updateExecutionModelNotice();
     scheduleGooglePersist();
   });
   composerModelSelect.addEventListener("change", function() {
+    if(activeAgent()) {delete activeAgent().modelBlockReason;saveAgents();}
     modelSelect.value = composerModelSelect.value;
+    renderReasoningEfforts();
     updateExecutionModelNotice();
     localStorage.setItem("agentFireworksModel", composerModelSelect.value);
     scheduleGooglePersist();
@@ -11092,7 +12919,7 @@ dialog.modal-dialog::backdrop {
     browserProfileSelect.innerHTML = data.profiles.map(function(profile) { return '<option value="' + esc(profile.id) + '">' + esc(profile.name) + '</option>'; }).join('');
     browserProfileSelect.value = data.activeId;
     var active = data.profiles.find(function(profile) { return profile.id === data.activeId; });
-    document.getElementById("browser-profiles-btn").textContent = "Profiles: " + (active ? active.name : "Default");
+    document.getElementById("profile-name").textContent = active ? active.name : "Default";
   }
   function loadBrowserProfiles() { return fetch("/api/browser/profiles").then(readResponse).then(renderBrowserProfiles); }
   function switchBrowserProfile(id) {
@@ -11146,38 +12973,6 @@ dialog.modal-dialog::backdrop {
   };
   renderAutoApproveToggle();
 
-  // Learn mode button. Hidden unless the server says the mode is on, so it never appears in dev
-  // where pressing it could only fail.
-  var learnModeButton = document.getElementById("learn-mode-button");
-  learnModeButton.onclick = function() {
-    var typed = prompt.value.trim().replace(/^\/learn\s+/i, "");
-    if (!typed) {
-      prompt.value = "/learn ";
-      prompt.focus();
-      prompt.setSelectionRange(prompt.value.length, prompt.value.length);
-      prompt.dispatchEvent(new Event("input"));
-      status.textContent = "Type the task to rehearse, then press Enter.";
-      return;
-    }
-    if (isRunning || startRunLock) return;
-    prompt.value = "";
-    saveComposerDraft();
-    prompt.style.height = "auto";
-    quickStarts.hidden = true;
-    appendMessage("user", esc("/learn " + typed));
-    startLearnSession(typed);
-  };
-  fetch("/api/status")
-    .then(readResponse)
-    .then(function(serverState) {
-      learnModeButton.hidden = !serverState.learnModeEnabled;
-      if (serverState.learnModeEnabled) {
-        learnModeButton.title = serverState.learnSelfFixEnabled
-          ? "Learn mode: rehearse this task, grade the experience, and show me patches to approve"
-          : "Learn mode: rehearse this task and report what needs fixing (self-fix off)";
-      }
-    })
-    .catch(function() {});
   function formatCost(v) {
     if (v === null || v === undefined) return "—";
     if (v === 0) return "$0.00";
@@ -11274,10 +13069,11 @@ dialog.modal-dialog::backdrop {
     state = knownConversationResets = combined;
     var changed = false, activeCleared = false;
     agents.forEach(function(agent) {
-      var stamp = Math.max(state.all || 0, Number(state.bots[conversationBotKey(agent.name)]) || 0);
+      var stamp = Math.max(state.all || 0, Number(state.bots[conversationBotKey(isPiloConversation(agent) ? agent.id : agent.name)]) || 0);
       if (stamp <= (Number(agent.conversationResetAt) || 0)) return;
       agent.transcript = []; agent.conversationResetAt = stamp;
       delete composerDrafts[agent.id];
+      storeAttachmentDraft(agent.id, []);
       queueStopVersions[agent.id] = (queueStopVersions[agent.id] || 0) + 1;
       queuedRunsAfterActive = queuedRunsAfterActive.filter(function(item) { return item.conversationAgentId !== agent.id; });
       runTracker.forgetOwner(agent.id);
@@ -11285,7 +13081,7 @@ dialog.modal-dialog::backdrop {
       changed = true;
     });
     if (!changed) return;
-    if (state.all) delete composerDrafts["new-bot"];
+    if (state.all) { delete composerDrafts["new-bot"]; storeAttachmentDraft("new-bot", []); }
     localStorage.setItem("openBotsComposerDrafts", JSON.stringify(composerDrafts));
     localStorage.setItem("openBotsConversationResets", JSON.stringify(state));
     saveAgents(); renderSidebar(); renderCommandQueue();
@@ -11323,7 +13119,7 @@ dialog.modal-dialog::backdrop {
     var button = this; button.disabled = true;
     document.getElementById("conversation-reset-cancel").disabled = true;
     document.getElementById("conversation-reset-status").textContent = "Stopping affected work and resetting…";
-    fetch("/api/conversations/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: selected === "all" ? "all" : "bot", botName: agent && agent.name, confirm: true }) }).then(readResponse).then(function(state) {
+    fetch("/api/conversations/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: selected === "all" ? "all" : "bot", botName: agent && (isPiloConversation(agent) ? agent.id : agent.name), confirm: true }) }).then(readResponse).then(function(state) {
       applyConversationResets(state);
       document.getElementById("conversation-reset-confirm").hidden = true;
       document.getElementById("conversation-reset-status").textContent = "Conversations reset. You can start a new conversation.";
@@ -11584,10 +13380,9 @@ dialog.modal-dialog::backdrop {
       submitPrompt();
     });
   }
-  newAgentButton.onclick = function() {
-    openCreateBotModal();
-  };
+  newAgentButton.onclick = newPiloConversation;
   document.getElementById("app-back-btn").onclick = navigateBack;
+  document.getElementById("app-forward-btn").onclick = navigateForward;
   syncBackNavigation();
   var brandHomeBtn = document.getElementById("brand-home-btn");
   if (brandHomeBtn) {
@@ -11676,14 +13471,15 @@ dialog.modal-dialog::backdrop {
       status.textContent = "Bot paused — you have control of the browser.";
     };
   }
-  document.getElementById("browser-new-tab").onclick = function() { remoteInput({ type: "new_tab", url: "https://www.google.com/" }); };
+  document.getElementById("browser-new-tab").onclick = function() { remoteInput({ type: "new_tab", url: "about:blank" }); };
   document.getElementById("browser-collapse-btn").onclick = function() {
     workspace.classList.remove("has-browser");
-    workspace.classList.remove("chat-collapsed");
-    document.getElementById("browser-expand-btn").classList.remove("active");
+    setBrowserExpanded(false);
+    localStorage.removeItem("openBotsBrowserPane");
     toggleBrowserBtn.classList.remove("active");
     if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
     if (!activeAgentId) workspace.classList.add("empty");
+    syncLiveBrowserChrome();
   };
   document.getElementById("browser-expand-btn").onclick = function() {
     setBrowserExpanded(!workspace.classList.contains("chat-collapsed"));
@@ -11697,8 +13493,7 @@ dialog.modal-dialog::backdrop {
   document.getElementById("browser-restore-chrome").onclick = function() {
     document.getElementById("browser-panel").classList.remove("toolbar-collapsed");
   };
-  document.getElementById("schedule-button").onclick = openScheduleModal;
-  document.getElementById("header-schedule-btn").onclick = openScheduleModal;
+  document.getElementById("header-schedule-btn").onclick = showTasksOverview;
   stopRunBtn.onclick = stopRun;
   document.getElementById("composer-stop-button").onclick = stopRun;
   toggleBrowserBtn.onclick = toggleBrowserPanel;
@@ -11766,9 +13561,237 @@ dialog.modal-dialog::backdrop {
     workspace.style.setProperty("--chat-width", savedChatWidth);
   }
 
-  // Always start with both the left sidebar and right Browser/Terminal panel collapsed
-  appEl.classList.add("sidebar-collapsed");
+  // Start with the Codex-style sidebar expanded on desktop; keep right Browser/Terminal panel collapsed
+  if (window.innerWidth > 960) {
+    appEl.classList.remove("sidebar-collapsed");
+    document.getElementById("toggle-sidebar-btn").classList.add("active");
+  } else {
+    appEl.classList.add("sidebar-collapsed");
+  }
+  window.addEventListener("resize", function() {
+    if (window.innerWidth <= 760 && !appEl.classList.contains("sidebar-collapsed")) {
+      appEl.classList.add("sidebar-collapsed");
+      document.getElementById("toggle-sidebar-btn").classList.remove("active");
+    }
+  });
   workspace.classList.remove("has-browser");
+
+  // =========================================================================
+  // Dot-Inspired Pilo Companion Agent, Army Bots Army & Navigation Rail
+  // =========================================================================
+  function ensureCompanionAgent() {
+    var existing = agents.find(function(a) { return a.id === PILO_COMPANION_ID; });
+    if (existing) {
+      existing.name = getCompanionName();
+      return existing;
+    }
+    var companion = {
+      id: PILO_COMPANION_ID,
+      profileId: PILO_COMPANION_ID,
+      name: getCompanionName(),
+      description: "Your personal AI companion. Spots ways to help before you ask, coordinates your Army Bots Army, and learns to get work done your way.",
+      summary: "Personal AI companion",
+      shape: "circle",
+      color: "#0ea5e9",
+      isCompanion: true,
+      transcript: []
+    };
+    agents.unshift(companion);
+    saveAgents();
+    return companion;
+  }
+
+  function syncCompanionCopy() {
+    var name = getCompanionName();
+    var heroName = document.getElementById("companion-hero-name");
+    var chatName = document.getElementById("companion-chat-name");
+    var rowName = document.getElementById("pilo-companion-row-name");
+    var g1 = document.getElementById("companion-greeting-1");
+    var ts = document.getElementById("companion-timestamp");
+    if (heroName) heroName.textContent = name;
+    if (chatName) chatName.textContent = name;
+    if (rowName) rowName.textContent = name;
+    if (g1) {
+      var userFirst = "";
+      try {
+        if (typeof googleIdentityUser === "object" && googleIdentityUser && googleIdentityUser.name) {
+          userFirst = String(googleIdentityUser.name).trim().split(/\s+/)[0];
+        }
+      } catch (_) {}
+      var salutation = userFirst ? "Hi " + userFirst + "!" : "Hi!";
+      g1.textContent = salutation + " I’m " + name + ", your AI assistant. I can spot ways to help before you ask, coordinate your Army Bots Army, and learn to get work done your way.";
+    }
+    if (ts) {
+      try {
+        ts.textContent = "Today " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      } catch (_) {
+        ts.textContent = "Today";
+      }
+    }
+  }
+
+  function setCompanionName(nextName) {
+    var clean = String(nextName || "").trim().slice(0, 28);
+    if (!clean) return;
+    localStorage.setItem("piloCompanionName", clean);
+    localStorage.setItem("piloCompanionGreeted", "1");
+    var existing = agents.find(function(a) { return a.id === PILO_COMPANION_ID; });
+    if (existing) {
+      existing.name = clean;
+      saveAgents();
+    }
+    syncCompanionCopy();
+    if (activeAgentId === PILO_COMPANION_ID) {
+      setChip(clean, "Personal AI companion", existing || null);
+    }
+    renderSidebar();
+  }
+
+  function syncCompanionStatusUI(label, thinking) {
+    var heroStatus = document.getElementById("companion-hero-status");
+    var chatStatus = document.getElementById("companion-chat-status");
+    var heroBlob = document.getElementById("companion-blob");
+    var chatBlob = document.getElementById("companion-chat-blob");
+    var text = label || (thinking ? "Thinking" : "Ready");
+    if (heroStatus) { heroStatus.textContent = text; heroStatus.classList.toggle("is-thinking", Boolean(thinking)); }
+    if (chatStatus) { chatStatus.textContent = text; chatStatus.classList.toggle("is-thinking", Boolean(thinking)); }
+    if (heroBlob) heroBlob.classList.toggle("is-thinking", Boolean(thinking));
+    if (chatBlob) chatBlob.classList.toggle("is-thinking", Boolean(thinking));
+  }
+
+  function openCompanionRename() {
+    var form = document.getElementById("companion-rename-form");
+    var input = document.getElementById("companion-rename-input");
+    if (!form || !input) return;
+    form.hidden = false;
+    input.value = getCompanionName();
+    input.focus();
+    input.select();
+  }
+
+  function setActiveRailButton(btnId) {
+    document.querySelectorAll("#app-rail .rail-btn").forEach(function(btn) {
+      var active = btn.id === btnId;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+  }
+
+  (function wireCodexCompanionAndRail() {
+    syncCompanionCopy();
+    appEl.classList.add("companion-home");
+
+    var companionRow = document.getElementById("pilo-companion-row");
+    if (companionRow) {
+      companionRow.onclick = function() {
+        localStorage.setItem("piloCompanionGreeted", "1");
+        setActiveRailButton("rail-home-btn");
+        selectAgent(ensureCompanionAgent().id);
+      };
+    }
+
+    var renameTrigger = document.getElementById("companion-rename-trigger");
+    var heroNameBtn = document.getElementById("companion-hero-name");
+    var avatarBtn = document.getElementById("companion-avatar-btn");
+    var chatNameBtn = document.getElementById("companion-chat-name");
+    var renameInput = document.getElementById("companion-rename-input");
+    var renameSave = document.getElementById("companion-rename-save");
+    var renameForm = document.getElementById("companion-rename-form");
+
+    if (renameTrigger) renameTrigger.onclick = openCompanionRename;
+    if (heroNameBtn) heroNameBtn.onclick = openCompanionRename;
+    if (avatarBtn) avatarBtn.onclick = openCompanionRename;
+    if (chatNameBtn) {
+      chatNameBtn.onclick = function() {
+        var next = window.prompt("Give your companion agent a name:", getCompanionName());
+        if (next && next.trim()) setCompanionName(next.trim());
+      };
+    }
+    if (renameSave && renameInput) {
+      var commitRename = function() {
+        var val = renameInput.value.trim();
+        if (val) setCompanionName(val);
+        if (renameForm) renameForm.hidden = true;
+      };
+      renameSave.onclick = commitRename;
+      renameInput.addEventListener("keydown", function(ev) {
+        if (ev.key === "Enter") { ev.preventDefault(); commitRename(); }
+        if (ev.key === "Escape" && renameForm) { renameForm.hidden = true; }
+      });
+    }
+
+    var quickHuddle = document.getElementById("companion-quick-huddle");
+    if (quickHuddle) quickHuddle.onclick = function() {
+      var btn = document.getElementById("new-huddle-button");
+      if (btn) btn.click();
+    };
+    var quickArmy = document.getElementById("companion-quick-army");
+    if (quickArmy) quickArmy.onclick = function() {
+      var allBtn = document.querySelector('.catalog-filter-btn[data-category="all"]');
+      if (allBtn) allBtn.click();
+    };
+    var quickSchedule = document.getElementById("companion-quick-schedule");
+    if (quickSchedule) quickSchedule.onclick = function() {
+      showTasksOverview();
+    };
+
+    var armyShowMore = document.getElementById("army-show-more");
+    if (armyShowMore) {
+      armyShowMore.onclick = function() {
+        armyBotsExpanded = !armyBotsExpanded;
+        renderSidebar();
+      };
+    }
+
+    // Wire leftmost Codex-style navigation rail
+    var railHome = document.getElementById("rail-home-btn");
+    if (railHome) railHome.onclick = function() {
+      setActiveRailButton("rail-home-btn");
+      resetNewAgent(true);
+    };
+    var railHuddle = document.getElementById("rail-huddle-btn");
+    if (railHuddle) railHuddle.onclick = function() {
+      setActiveRailButton("rail-huddle-btn");
+      var btn = document.getElementById("new-huddle-button");
+      if (btn) btn.click();
+    };
+    var railSchedule = document.getElementById("rail-schedule-btn");
+    if (railSchedule) railSchedule.onclick = function() {
+      setActiveRailButton("rail-schedule-btn");
+      var btn = document.getElementById("header-schedule-btn");
+      if (btn) btn.click();
+    };
+    var railWorkflows = document.getElementById("rail-workflows-btn");
+    if (railWorkflows) railWorkflows.onclick = function() {
+      setActiveRailButton("rail-workflows-btn");
+      var modal = document.getElementById("workflow-modal");
+      if (modal && typeof modal.showModal === "function") modal.showModal();
+    };
+    var railMore = document.getElementById("rail-more-btn");
+    if (railMore) railMore.onclick = function() {
+      openCommandPalette();
+    };
+    var railReview = document.getElementById("rail-review-btn");
+    if (railReview) railReview.onclick = function() {
+      setActiveRailButton("rail-review-btn");
+      var reviewTab = document.getElementById("pane-tab-review");
+      if (typeof openWorkspacePane === "function") openWorkspacePane("review");
+      else if (reviewTab) reviewTab.click();
+    };
+    var railArmy = document.getElementById("rail-army-btn");
+    if (railArmy) railArmy.onclick = openPiloSkills;
+    var railSettings = document.getElementById("rail-settings-btn");
+    if (railSettings) railSettings.onclick = function() {
+      var btn = document.getElementById("header-settings-btn");
+      if (btn) btn.click();
+    };
+    var railProfile = document.getElementById("rail-profile-btn");
+    if (railProfile) railProfile.onclick = function() {
+      var btn = document.getElementById("connect-apps-btn");
+      if (btn) btn.click();
+    };
+  })();
 
   document.getElementById("toggle-sidebar-btn").onclick = toggleSidebar;
   document.getElementById("sidebar-collapse-btn").onclick = toggleSidebar;
@@ -11918,8 +13941,8 @@ dialog.modal-dialog::backdrop {
     workspaceResizer.addEventListener("dblclick", function() {
       workspace.classList.remove("chat-collapsed");
       document.getElementById("browser-expand-btn").classList.remove("active");
-      workspace.style.setProperty("--chat-width", "38%");
-      localStorage.setItem("openBotsChatWidth", "38%");
+      workspace.style.removeProperty("--chat-width");
+      localStorage.removeItem("openBotsChatWidth");
     });
   }
 
@@ -12169,13 +14192,16 @@ dialog.modal-dialog::backdrop {
       googleChangeEvents = null;
     }
     googleIdentityUser = user || null;
+    document.getElementById("local-signin-button").hidden = Boolean(user);
     if (user) {
       if (button) button.hidden = true;
       if (desktopButton) desktopButton.hidden = true;
       if (guestBtn) guestBtn.hidden = true;
       session.hidden = false;
-      email.textContent = "Signed in as " + user.email;
-      if (persistence && persistence.backend === "mongodb") {
+      email.textContent = user.provider === "local" ? "Signed in locally" : "Signed in as " + user.email;
+      if (user.provider === "local") {
+        setGoogleSignInStatus("Local account — bots and settings are saved on this Mac.");
+      } else if (persistence && persistence.backend === "mongodb") {
         setGoogleSignInStatus("Signed in — bots and chat history sync through MongoDB.");
       } else if (persistence && persistence.mongodbConfigured) {
         setGoogleSignInStatus("Signed in, but MongoDB is unavailable. Changes are saved on this machine only until the connection returns.", true);
@@ -12338,11 +14364,7 @@ dialog.modal-dialog::backdrop {
     fetch("/api/auth/google/config")
       .then(readResponse)
       .then(function(config) {
-        if (!config.enabled || !config.clientId) {
-          setGoogleSignInStatus("Set GOOGLE_CLIENT_ID in .env and restart. Until then you remain a guest.", true);
-          return;
-        }
-        googleIdentityClientId = config.clientId;
+        googleIdentityClientId = config.clientId || "";
         return fetch("/api/auth/google/session", { credentials: "same-origin" })
           .then(readResponse)
           .then(function(session) {
@@ -12351,6 +14373,12 @@ dialog.modal-dialog::backdrop {
               return;
             }
             setGoogleIdentitySession(null);
+            if (!config.enabled || !config.clientId) {
+              button.hidden = true;
+              if (desktopButton) desktopButton.hidden = true;
+              setGoogleSignInStatus("Continue locally to save on this Mac. Google sign-in is not configured.");
+              return;
+            }
             if (!shouldRenderButton) return;
             if (window.openBotsDesktop && window.openBotsDesktop.isDesktop && !googleSignInExternal) {
               button.hidden = true;
@@ -12451,6 +14479,21 @@ dialog.modal-dialog::backdrop {
     document.getElementById("connect-modal").showModal();
     setupGoogleIdentitySignIn();
   }
+
+  document.getElementById("local-signin-button").onclick = function() {
+    var button = this;
+    button.disabled = true;
+    fetch("/api/auth/local", { method: "POST", credentials: "same-origin" })
+      .then(readResponse)
+      .then(function(result) {
+        window.clearTimeout(googleSignInHandoffTimer);
+        window.clearTimeout(googleSignInAttemptTimer);
+        setGoogleIdentitySession(result.user, result.persistence);
+        scheduleGooglePersist();
+      })
+      .catch(function(error) { setGoogleSignInStatus(error.message || "Could not sign in locally.", true); })
+      .finally(function() { button.disabled = false; });
+  };
 
   var desktopGoogleSignInButton = document.getElementById("google-signin-desktop-button");
   if (desktopGoogleSignInButton) desktopGoogleSignInButton.onclick = function() {
@@ -12646,9 +14689,9 @@ dialog.modal-dialog::backdrop {
     });
   });
 
-  newAgentButton.querySelector(".agent-avatar").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  newAgentButton.querySelector(".agent-avatar").innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
-  document.querySelectorAll(".brand-mark, #welcome-avatar").forEach(function(el) {
+  document.querySelectorAll("#welcome-avatar").forEach(function(el) {
     el.innerHTML = PiloCharacters.render("pilo");
   });
   renderWelcomeBotCatalog();
@@ -13094,7 +15137,10 @@ dialog.modal-dialog::backdrop {
         renderBrowserTabs(st.tabs);
       }
       (st.activeRuns || (st.isRunning && st.runId ? [{ runId: st.runId, botName: st.runBotName }] : [])).forEach(function(run) {
-        var owner = agents.find(function(agent) { return agent.name === (run.conversationBotName || run.botName); });
+        var owner = agents.find(function(agent) {
+          return run.conversationId ? agent.id === run.conversationId :
+            (!isPiloConversation(agent) || agent.id === PILO_COMPANION_ID) && agent.name === (run.conversationBotName || run.botName);
+        });
         if (owner) {
           queuedRunsAfterActive = queuedRunsAfterActive.filter(function(item) { return item.conversationAgentId !== owner.id; });
           runTracker.subscribe({ runId: run.runId, ownerId: owner.id, botName: run.botName });
@@ -13118,6 +15164,8 @@ dialog.modal-dialog::backdrop {
   renderSidebar();
   setChip("New Bot", "Pick or create a bot");
   var restoredBotId = localStorage.getItem("openBotsSelectedBot") || sessionStorage.getItem("openBotsSelectedBot");
+  var restoredMarketingSource = agents.find(function(bot) { return bot.id === restoredBotId && bot.mergedInto; });
+  if (restoredMarketingSource) restoredBotId = restoredMarketingSource.mergedInto;
   // Load the home draft before selection so startup cannot overwrite it with an empty composer.
   restoreComposerDraft();
   if (restoredBotId && agents.some(function(bot) { return bot.id === restoredBotId; })) selectAgent(restoredBotId);
@@ -13125,6 +15173,28 @@ dialog.modal-dialog::backdrop {
     localStorage.removeItem("openBotsSelectedBot");
     sessionStorage.removeItem("openBotsSelectedBot");
   }
+  if (!localStorage.getItem("piloMarketingAnnouncementV1")) {
+    var announcement = document.createElement("aside");
+    announcement.id = "marketing-merge-announcement";
+    announcement.setAttribute("role", "status");
+    var text = document.createElement("span");
+    text.textContent = "Marketing: " + PiloMarketing.announcement;
+    var open = document.createElement("button"); open.type = "button"; open.textContent = "Open Marketing";
+    open.onclick = function() {
+      var bot = consolidateMarketing() || ensureCatalogBot(PiloMarketing.preset);
+      selectAgent(bot.id); announcement.remove();
+    };
+    var dismiss = document.createElement("button"); dismiss.type = "button"; dismiss.textContent = "✕"; dismiss.setAttribute("aria-label", "Dismiss Marketing update"); dismiss.onclick = function() { announcement.remove(); };
+    announcement.append(text, open, dismiss); document.getElementById("sidebar").insertBefore(announcement,document.getElementById("sidebar-scroll"));
+    localStorage.setItem("piloMarketingAnnouncementV1", "1");
+    var marketing = consolidateMarketing();
+    if (marketing && !marketing.marketingMergeAnnounced) {
+      marketing.transcript = marketing.transcript || [];
+      marketing.transcript.push({role:"agent",html:esc(PiloMarketing.announcement),cls:"marketing-update"});
+      marketing.marketingMergeAnnounced = true; saveAgents();
+    }
+  }
+  agents.filter(function(bot){return bot.profileId==="marketing";}).forEach(function(bot){refreshMarketingContextSummary(bot);});
   focusComposer();
   document.addEventListener("visibilitychange", function() {
     if (document.hidden) return;
@@ -13143,6 +15213,8 @@ dialog.modal-dialog::backdrop {
   var collapseBtn = document.getElementById("pane-collapse-btn");
   var launcherSearchForm = document.getElementById("launcher-search-form");
   var launcherSearchInput = document.getElementById("launcher-search-input");
+  var artifactsList = document.getElementById("launcher-artifacts-list");
+  var artifactsCount = document.getElementById("launcher-artifacts-count");
   var subagentsList = document.getElementById("launcher-subagents-list");
   var subagentsCount = document.getElementById("launcher-subagents-count");
   var tasksList = document.getElementById("launcher-tasks-list");
@@ -13241,13 +15313,16 @@ dialog.modal-dialog::backdrop {
     var activeBot = typeof window.__piloGetActiveBotName === "function" ? window.__piloGetActiveBotName() : "";
     var coordUrl = "/api/coordination" + (activeBot ? "?bot=" + encodeURIComponent(activeBot) : "");
     Promise.all([
+      fetch("/api/artifacts").then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; }),
       fetch(coordUrl).then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; }),
       fetch("/api/run/jobs").then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; }),
       fetch("/api/workflows").then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; })
     ]).then(function(results) {
-      var coord = results[0] || {};
-      var jobsData = results[1] || {};
-      var wfData = results[2] || {};
+      var artData = results[0] || {};
+      var coord = results[1] || {};
+      var jobsData = results[2] || {};
+      var wfData = results[3] || {};
+      var artifacts = Array.isArray(artData.artifacts) ? artData.artifacts : [];
       var subagents = Array.isArray(coord.consultations) ? coord.consultations : [];
       var jobs = Array.isArray(jobsData.jobs) ? jobsData.jobs : [];
       var wfTasks = [];
@@ -13260,6 +15335,26 @@ dialog.modal-dialog::backdrop {
         return { label: j.task || j.botName || j.jobId || "Background run", status: j.status || "running" };
       }).concat(wfTasks);
 
+      if (artifactsCount && artifactsList) {
+        artifactsCount.textContent = String(artifacts.length);
+        artifactsList.textContent = "";
+        if (!artifacts.length) {
+          artifactsList.appendChild(makeEl("div", "launcher-item-meta", "No artifacts generated yet."));
+        } else {
+          artifacts.slice(0, 6).forEach(function(art) {
+            var btn = makeEl("button", "launcher-item");
+            btn.type = "button";
+            btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>';
+            btn.appendChild(makeEl("span", "launcher-item-label", art.filename));
+            btn.addEventListener("click", function() {
+              if (typeof window.openArtifactPreview === "function") window.openArtifactPreview(art.url, art.filename);
+              else window.open(art.url, "_blank", "noopener");
+            });
+            artifactsList.appendChild(btn);
+          });
+        }
+      }
+
       subagentsCount.textContent = String(subagents.length);
       subagentsList.textContent = "";
       if (!subagents.length) {
@@ -13268,7 +15363,7 @@ dialog.modal-dialog::backdrop {
         subagents.slice(0, 8).forEach(function(item) {
           var btn = makeEl("button", "launcher-item");
           btn.type = "button";
-          var statusIcon = makeEl("span", "utility-badge" + (item.status === "completed" ? " ok" : ""), item.status === "completed" ? "✓" : "●");
+          var statusIcon = makeEl("span", "launcher-sub-icon" + (item.status === "completed" ? " ok" : ""), item.status === "completed" ? "✓" : "●");
           btn.appendChild(statusIcon);
           btn.appendChild(makeEl("span", "launcher-item-label", item.toBot || item.fromBot || "Specialist"));
           btn.appendChild(makeEl("span", "launcher-item-meta", item.status || ""));
@@ -13285,7 +15380,7 @@ dialog.modal-dialog::backdrop {
         visibleTasks.forEach(function(task) {
           var btn = makeEl("button", "launcher-item");
           btn.type = "button";
-          btn.appendChild(makeEl("span", "utility-badge" + (task.status === "completed" ? " ok" : ""), task.status === "completed" ? "✓" : "▸"));
+          btn.appendChild(makeEl("span", "launcher-term-icon", ">_"));
           btn.appendChild(makeEl("span", "launcher-item-label", task.label));
           btn.appendChild(makeEl("span", "launcher-item-meta", task.status));
           tasksList.appendChild(btn);

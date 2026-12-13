@@ -10,6 +10,11 @@ function discover(directory, suffix) {
   });
 }
 const files = [...discover(".test-dist", ".test.js"), ...discover("electron", ".test.cjs"), ...discover("test", ".test.cjs")].sort();
-const result = spawnSync(process.execPath, ["--test", ...files], { cwd: root, stdio: "inherit" });
+const concurrency = process.env.BROWSER_AGENT_TEST_CONCURRENCY;
+if (concurrency && !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(concurrency)) {
+  throw new Error("BROWSER_AGENT_TEST_CONCURRENCY must be between 1 and 64.");
+}
+const options = concurrency ? ["--test-concurrency=" + concurrency] : [];
+const result = spawnSync(process.execPath, ["--test", ...options, ...files], { cwd: root, stdio: "inherit" });
 if (result.error) console.error(result.error.message);
 process.exitCode = result.status ?? 1;

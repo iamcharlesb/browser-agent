@@ -7,6 +7,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("openBotsDesktop", {
   isDesktop: true,
   platform: process.platform,
+  runInBackground() { return ipcRenderer.invoke("workspace:background"); },
   prepareScreenCapture(mode) {
     return ipcRenderer.invoke("recording:source", mode);
   },

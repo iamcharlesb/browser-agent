@@ -21,7 +21,15 @@ export type ModelProvider =
   | "local"
   | "compatible";
 export type ModelApi = "responses" | "chat";
-export interface ModelDefinition { id: string; label: string; provider: ModelProvider; api?: ModelApi }
+export const REASONING_EFFORTS = ["none","minimal","low","medium","high","xhigh","max"] as const;
+export type ReasoningEffort = typeof REASONING_EFFORTS[number];
+export interface ModelDefinition { id: string; label: string; provider: ModelProvider; api?: ModelApi; version?:string; reasoningEfforts?:ReasoningEffort[] }
+export function selectedReasoningEffort(model:string,value:unknown):ReasoningEffort|undefined {
+  if(value===undefined||value===null||value==="")return;
+  if(typeof value!=="string"||!REASONING_EFFORTS.includes(value as ReasoningEffort))throw new Error("Unsupported reasoning effort.");
+  if(!resolveModel(model).reasoningEfforts?.includes(value as ReasoningEffort))throw new Error("The selected model does not advertise this reasoning effort. Choose a supported level or Provider default.");
+  return value as ReasoningEffort;
+}
 const providers: ModelProvider[] = [
   "openai", "anthropic", "xai", "ollama", "huggingface", "deepseek", "qwen", "kimi",
   "zhipu", "minimax", "yi", "baichuan", "doubao", "stepfun", "siliconflow",
@@ -55,8 +63,9 @@ export function modelCatalog(): ModelDefinition[] {
           (entry.api !== undefined && entry.api !== "responses" && entry.api !== "chat")) {
         throw new Error("Each configured model needs an id, a valid provider, and optional api (responses or chat).");
       }
+      if(entry.reasoningEfforts!==undefined&&(!Array.isArray(entry.reasoningEfforts)||!entry.reasoningEfforts.every((effort:unknown)=>typeof effort==="string"&&REASONING_EFFORTS.includes(effort as ReasoningEffort))))throw new Error("Configured reasoningEfforts must contain supported effort names.");
       // Deliberate projection: arbitrary configuration fields never reach /api/status.
-      models.push({ id: entry.id.trim(), label: typeof entry.label === "string" ? entry.label : entry.id, provider: entry.provider, ...(entry.api ? { api: entry.api } : {}) });
+      models.push({ id: entry.id.trim(), label: typeof entry.label === "string" ? entry.label : entry.id, provider: entry.provider, ...(entry.api ? { api: entry.api } : {}), ...(typeof entry.version === "string" ? {version:entry.version}:{}), ...(entry.reasoningEfforts ? {reasoningEfforts:[...new Set(entry.reasoningEfforts)] as ReasoningEffort[]}: {}) });
     }
   }
   return Array.from(new Map(models.map(model => [model.id, model])).values());
@@ -90,7 +99,7 @@ export function resolveModel(id: string): ModelDefinition & { api: ModelApi } {
     "openai";
   const provider = registered?.provider ?? inferred;
   const definition = providerDefinition(provider);
-  return { id, label: registered?.label ?? id, provider, api: registered?.api ?? (definition ? providerApi(definition) : "chat") };
+  return { ...registered, id, label: registered?.label ?? id, provider, api: registered?.api ?? (definition ? providerApi(definition) : "chat") };
 }
 
 /** A selected cloud model must never silently become the deterministic Local Engine. */

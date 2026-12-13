@@ -73,11 +73,12 @@ test("closing the last tab leaves a usable blank tab and destroys removed webCon
   assert.equal(children.size, 0);
 });
 
-test("popups become native tabs and unsupported schemes cannot enter the workspace", () => {
+test("popups become native tabs and unsupported schemes cannot enter the workspace", async () => {
   const { workspace } = fixture();
   const popup = workspace.active().view.webContents.popup({ url: "https://example.com/popup" });
   assert.equal(popup.action, "allow");
   const contents = popup.createWindow({ webPreferences: {} });
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(contents, workspace.active().view.webContents);
   assert.equal(workspace.snapshot().tabs.length, 2);
   workspace.active().view.webContents.popup({ url: "file:///etc/passwd" });
@@ -197,4 +198,20 @@ test("popout command invokes toggle handler and re-attaching moves views cleanly
   assert.equal(workspace.snapshot().poppedOut, false);
   assert.equal(win1Children.size, 1);
   assert.equal(win2Children.size, 0);
+});
+
+
+test("popup lifecycle events cannot query DevTools targets before createWindow returns", async () => {
+  const { workspace } = fixture();
+  const before = workspace.snapshot();
+  const create = workspace.active().view.webContents.popup({url:"https://example.com/shipping"});
+  const contents = create.createWindow({webPreferences:{}});
+  const original = contents.getOrCreateDevToolsTargetId;
+  contents.getOrCreateDevToolsTargetId = () => { throw Error("opener is still waiting"); };
+  contents.emit("did-start-loading");
+  assert.equal(workspace.snapshot(), before, "reuse the last stable state during the synchronous popup handoff");
+  contents.getOrCreateDevToolsTargetId = original;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(workspace.snapshot().tabs.length, 2);
+  assert.equal(workspace.pendingPopups, 0);
 });

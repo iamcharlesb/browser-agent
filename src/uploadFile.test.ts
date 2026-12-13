@@ -21,7 +21,7 @@ test("upload reuses an existing artifact, including its artifact URL, without re
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], join(ARTIFACTS_DIR, filename));
     assert.equal(calls[0][1], "#hero");
-    assert.match(result.message, /reopen it to verify/);
+    assert.match(result.message, /Inspect the updated preview/);
   } finally { await rm(join(ARTIFACTS_DIR, filename)); }
 });
 

@@ -70,10 +70,7 @@ function candidateClaudePaths(explicit?: string): string[] {
 /** True when a Claude Code CLI binary is resolvable on this machine. */
 export function isClaudeCliAvailable(explicitPath?: string): boolean {
   for (const candidate of candidateClaudePaths(explicitPath)) {
-    if (candidate === "claude") {
-      // PATH lookup is deferred to spawn; treat as available if other absolute paths fail.
-      continue;
-    }
+    if (candidate === "claude") continue;
     try {
       accessSync(candidate, constants.X_OK);
       return true;
@@ -81,8 +78,18 @@ export function isClaudeCliAvailable(explicitPath?: string): boolean {
       /* try next */
     }
   }
-  // Assume PATH may still resolve `claude` (common after `npm i -g` / local installers).
-  return true;
+  const pathEnv = process.env.PATH || "";
+  const sep = process.platform === "win32" ? ";" : ":";
+  const exe = process.platform === "win32" ? "claude.exe" : "claude";
+  for (const dir of pathEnv.split(sep).filter(Boolean)) {
+    try {
+      accessSync(join(dir, exe), constants.X_OK);
+      return true;
+    } catch {
+      /* continue */
+    }
+  }
+  return false;
 }
 
 export function resolveClaudeCliBinary(explicitPath?: string): string {

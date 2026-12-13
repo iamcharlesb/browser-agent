@@ -5,6 +5,7 @@ export interface TerminalRun {
   botName: string;
   profileId?: string;
   model?: string;
+  reasoningEffort?:import("./runtimeConfig").ReasoningEffort;
   interactionMode: "chat" | "browse" | "act";
   agentEngine: "cheap" | "openai-sdk";
 }

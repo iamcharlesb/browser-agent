@@ -107,3 +107,13 @@ it("the browser checkout loads the repository environment with app and shell pre
     assert.equal(run({ BROWSER_AGENT_ENV_FILE: join(directory, "absent.env") }).isolated, true);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+it('projects versioned reasoning capabilities and rejects an unsupported selected effort',async()=>{
+  const {selectedReasoningEffort}=await import('./runtimeConfig');
+  withEnv({BROWSER_AGENT_MODELS_JSON:JSON.stringify([{id:'configured-version-model',label:'Configured model',provider:'openai',api:'responses',version:'owner-configured',reasoningEfforts:['low','medium','high'],apiKey:'private-never-return'}])},()=>{
+    const model=resolveModel('configured-version-model');assert.equal(model.version,'owner-configured');assert.deepEqual(model.reasoningEfforts,['low','medium','high']);
+    assert.equal(selectedReasoningEffort(model.id,'high'),'high');assert.equal(selectedReasoningEffort(model.id,''),undefined);
+    assert.throws(()=>selectedReasoningEffort(model.id,'max'),/does not advertise/);
+    assert.doesNotMatch(JSON.stringify(modelCatalog()),/private-never-return/);
+  });
+});

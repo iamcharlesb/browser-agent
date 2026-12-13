@@ -37,10 +37,10 @@ test("browser startup is demand-driven even when a previous task left a page ope
 test("research never grants browser access; explicit user actions do", () => {
   assert.equal(browserWorkRequested("continue", "https://example.test/old-tab"), false);
   assert.equal(browserWorkRequested("continue", "https://example.test/task", "turbo", true), true);
-  for (const task of ["Find hibiscus over 4ft that ships to 95119", "Research prices on example.com", "Search online for reviews", "Write a blog post", "Don't use Chrome; research plant availability"]) {
+  for (const task of ["Find hibiscus over 4ft that ships to 95119", "Research prices on example.com", "Search online for reviews", "Write a blog post", "Draft an Instagram post about winter coats", "Don't use Chrome; research plant availability"]) {
     assert.equal(browserWorkRequested(task, "https://example.test/old-tab"), false, task);
   }
-  for (const task of ["Use your browser to check the shipping page", "Open https://example.test", "Click this button", "Read the current page", "Publish the approved article"]) assert.equal(browserWorkRequested(task), true, task);
+  for (const task of ["Use your browser to check the shipping page", "Open https://example.test", "Click this button", "Read the current page", "Publish the approved article", "Can you post this in instagram", "Share this on LinkedIn", "Comment on Reddit"]) assert.equal(browserWorkRequested(task), true, task);
 });
 
 test("knowledge questions about logging in or clicking never start Chrome", () => {

@@ -462,3 +462,13 @@ test("Upwork and Fiverr specialist bots load role instructions, voice, and playb
   assert.ok(news.playbooks.length <= 3200);
   assert.match(readPlaybookPage("news", 0, root).text, /Fetch Fresh Sources/i);
 });
+
+test("Marketing loads a compact combined role and the requested channel playbooks", () => {
+  const profile = loadAgentProfile({botName:"Marketing",profileId:"marketing",task:"Audit Instagram and Reddit content",root});
+  assert.match(profile.instructions,/marketing:assignments/);
+  assert.match(profile.instructions,/do not recreate, restart or expand/);
+  assert.ok(profile.instructions.length<=2400);
+  assert.ok(profile.selected.includes("instagram"));
+  assert.ok(profile.selected.includes("reddit"));
+  for (const id of ["seo","blog-writer","paid-media","linkedin","email","product-marketing","cmo","funnel"]) assert.ok(readPlaybookPage(id,0,root).text.length>0,id);
+});

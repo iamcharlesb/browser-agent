@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { browserWorkRequested, AgentOrchestrator } from "./promptLoop";
+import { requestedBrowserTarget } from "./browserIntent";
+import type { BrowserController, PageState } from "./browserController";
+
+const history = [
+  {role:"user", text:"use the in browser"},
+  {role:"agent", text:"This session has no browser tool attached."},
+  {role:"user", text:"try again"},
+  {role:"agent", text:"This runtime still has no browser tool attached."}
+];
+for (const reply of ["try again", "now?", "retry", "can you try again"]) {
+  test(`${reply} restores page tools from this bot's user transcript after restart`, () => {
+    assert.equal(browserWorkRequested(reply, "about:blank", "turbo", false, false, history), true);
+  });
+}
+test("a browser retry works with a blank tab when this runtime already holds the user's scope", () => {
+  assert.equal(browserWorkRequested("try again", "about:blank", "turbo", true), true);
+});
+test("retries never derive browser scope from assistant assertions or an unrelated open tab", () => {
+  assert.equal(browserWorkRequested("now?", "https://example.test", "turbo", false, false, [{role:"agent",text:"Use the browser to inspect this page"}]), false);
+  assert.equal(browserWorkRequested("try again", "https://example.test"), false);
+});
+test("a new text task or user opt-out ends the older browser scope", () => {
+  for (const text of ["Write a welcome message", "Do not use the browser", "stop"]) {
+    assert.equal(browserWorkRequested("now?", "about:blank", "turbo", true, false, [...history,{role:"user",text}]), false);
+  }
+  assert.equal(browserWorkRequested("now?", "about:blank", "chat", true, false, history), false);
+});
+test("an external profile retry preserves its requested target rather than switching to the in-app browser", () => {
+  assert.deepEqual(requestedBrowserTarget("now?", [{role:"user",text:'use my Chrome from catherine profile'},{role:"user",text:"try again"}]), {external:true,profile:"catherine"});
+});
+test("a routed retry supplies a fresh browser observation to the model", async t => {
+  const previous=process.env.BROWSER_AGENT_MODELS_JSON;
+  process.env.BROWSER_AGENT_MODELS_JSON=JSON.stringify([{id:"followup-test-model",provider:"openai",api:"responses"}]);
+  t.after(()=>{if(previous===undefined)delete process.env.BROWSER_AGENT_MODELS_JSON;else process.env.BROWSER_AGENT_MODELS_JSON=previous});
+  let captures=0,observed=false;
+  const state:PageState={url:"https://example.test/fixture",title:"Retry fixture",pageText:"Verification code: RETRY-731",elements:[],screenshotB64:"",stateHash:"retry",capturedAt:Date.now(),requiresHumanVerification:false};
+  const browser={isStarted:true,sessionMode:"embedded",currentUrl:()=>state.url,captureState:async()=>{captures++;return state}} as unknown as BrowserController;
+  const fetch:typeof globalThis.fetch=async(_url,init)=>{
+    observed=String(init?.body).includes("RETRY-731");
+    return Response.json({id:"retry-response",object:"response",status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"The connected browser shows verification code RETRY-731."}]}],usage:{input_tokens:10,output_tokens:10,total_tokens:20}});
+  };
+  const result=await new AgentOrchestrator({task:"now?",model:"followup-test-model",apiKey:"test-key",browser,fetch,agentEngine:"openai-sdk",allowBrowserTools:true,initialBrowserStateRequired:true}).run();
+  assert.equal(result.success,true);assert.ok(captures>0);assert.equal(observed,true);
+});
+
+test("a design based on a profile post grants page inspection while text requests and opt-outs do not", () => {
+  const task = "Can you generate an website design based on one post fom this handle https://www.instagram.com/uiuxlimon/";
+  assert.equal(browserWorkRequested(task),true);
+  assert.equal(browserWorkRequested(task,"about:blank","chat"),false);
+  assert.equal(browserWorkRequested(task+" Do not use the browser."),false);
+  assert.equal(browserWorkRequested("Write an article about Instagram marketing"),false);
+});
+test("visual-reference tasks supply high-detail screenshots to the actual model request", async t => {
+  const previous=process.env.BROWSER_AGENT_MODELS_JSON;
+  process.env.BROWSER_AGENT_MODELS_JSON=JSON.stringify([{id:"visual-reference-test",provider:"openai",api:"responses"}]);
+  t.after(()=>{if(previous===undefined)delete process.env.BROWSER_AGENT_MODELS_JSON;else process.env.BROWSER_AGENT_MODELS_JSON=previous});
+  let screenshots=0;const modelBodies:string[]=[];
+  const state:PageState={url:"https://example.test/profile",title:"Design reference",pageText:"Open post",elements:[],screenshotB64:"aW1hZ2U=",stateHash:"visual",capturedAt:Date.now(),requiresHumanVerification:false};
+  const browser={isStarted:true,sessionMode:"embedded",currentUrl:()=>state.url,captureState:async(options:any)=>{if(options.includeScreenshot)screenshots++;return {...state,screenshotB64:options.includeScreenshot?state.screenshotB64:""}}} as unknown as BrowserController;
+  const fetch:typeof globalThis.fetch=async(_url,init)=>{modelBodies.push(String(init?.body));return Response.json({id:"visual-response",object:"response",status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"The screenshot is available for reference inspection."}]}],usage:{input_tokens:10,output_tokens:10,total_tokens:20}})};
+  await new AgentOrchestrator({task:"Build a website based on one post from https://example.test/profile",model:"visual-reference-test",apiKey:"test-key",browser,fetch,agentEngine:"openai-sdk",allowBrowserTools:true}).run();
+  assert.ok(screenshots>0);
+  assert.ok(modelBodies.some(body=>body.includes('input_image')&&body.includes('aW1hZ2U=')&&/"detail"\s*:\s*"high"/.test(body)));
+  assert.ok(modelBodies.some(body=>body.includes('VISUAL REFERENCE DESIGN')));
+});
+
+test("check now carries forward an explicit browser request within the owning conversation", () => {
+  const task = "Continue acting as Pilo (Role & Purpose: General agent). User request: check now";
+  assert.equal(browserWorkRequested(task, "about:blank", "turbo", false, false, [
+    {role:"user",text:"Check this tab in the browser for Search Console"},
+    {role:"agent",text:"The provider is temporarily unavailable."},
+    {role:"user",text:"check now"}
+  ]), true);
+  assert.deepEqual(requestedBrowserTarget(task, [{role:"user",text:"Inspect the report in my regular Chrome"}]), {external:true,profile:undefined});
+  assert.equal(browserWorkRequested(task, "https://example.test"), false);
+});
+
+test("plain-language Instagram follower requests enable browser work after a greeting", () => {
+ const request = "Iam good so now can you go to instagram and see my followers?";
+ assert.equal(browserWorkRequested(request,"about:blank","turbo"),true);
+ assert.equal(browserWorkRequested("Continue acting as Pilo (Role & Purpose: General agent). User request: "+request,"about:blank","turbo"),true);
+ assert.equal(browserWorkRequested("Can you check my followers?"),true);
+ assert.equal(browserWorkRequested("Write an article about Instagram followers"),false);
+ assert.equal(browserWorkRequested("How do I check my followers on Instagram?"),false);
+ assert.equal(browserWorkRequested(request+" Do not use the browser."),false);
+});
+
+test("identifying an opened website is browser work even when phrased as a question",()=>{
+ for(const request of ["What website is opened in the in browser?","Which site is currently open?","What page is in my browser?","Identify the current website"]){assert.equal(browserWorkRequested(request),true);}
+ assert.equal(browserWorkRequested("What website builder should a plumber use?"),false);
+ assert.equal(browserWorkRequested("What website is open? Do not use the browser."),false);
+});

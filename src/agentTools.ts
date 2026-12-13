@@ -1,8 +1,11 @@
 import "./environment";
+import { envInteger } from "./runtimeConfig";
+import { generateReferencedImage, referenceImageSize, type ImageReference } from "./imageGeneration";
 import { screenRecordings } from "./screenRecording";
 /** OpenAI function-calling tool schemas for the browser agent, plus local dispatch. */
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import OpenAI from "openai";
@@ -12,7 +15,7 @@ import { googlePropertyGuide, redditSearch } from "./siteAdapters";
 import { isMarketplaceAddonEnabled } from "./marketplace";
 import { OutlookAction, runOutlookAction } from "./outlookAddon";
 import { redactSecrets } from "./security";
-import { workspaceCode, guardedCodePatch } from "./workspaceCode";
+import { workspaceCode, guardedCodePatch, isPrivateWorkspacePath } from "./workspaceCode";
 import { resolveWorkspacePath } from "./workspacePaths";
 import { buildTerminalSpawnSpec, terminateTerminalProcessTree } from "./osSandbox";
 import { fetchUrlText, hostedSearchConfig, hostedWebSearch } from "./webResearch";
@@ -33,6 +36,10 @@ export const WORKSPACE_ROOT = resolve(process.env.BROWSER_AGENT_WORKSPACE_ROOT |
 
 export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   { type: "function", function: { name: "record_screen", description: "Request an actual screen recording of Pilo. Opens the built-in recorder for the user to select/preview the capture source and click Start. Returns a pending request, NOT a completed video. Use action status to retrieve the actual saved WebM artifact after capture. Never substitute an HTML animation for a requested screen recording. Available without browser automation.", parameters: { type: "object", properties: { action: { type: "string", enum: ["request", "status"] }, durationSeconds: { type: "integer", description: "Requested recording length in seconds, default 10; bounded by deployment configuration." } }, required: ["action"] } } },
+
+  { type: "function", function: { name: "update_plan", description: "Track the current request's concrete action plan. Submit all steps each time with stable IDs. Use for multi-step investigation, analysis or implementation. Set one next action in progress, execute real tools, then update completed actions with observed evidence and blocked actions with the specific observed blocker. Continue independent actions when one is blocked. This tracks work within the current run and grants no permissions.", parameters: {
+    type: "object", properties: { steps: { type: "array", minItems: 1, maxItems: 8, items: {type: "object", properties: { id: {type:"string"}, action: {type:"string"}, status: {type:"string",enum:["pending","in_progress","completed","blocked"]}, evidence: {type:"string"}}, required:["id","action","status"]}}}, required:["steps"]
+  }}},
 
   { type: "function", function: { name: "plan_workflow", description: "Save a dependency-aware team workflow draft, or read/list actual workflow progress and outputs. Use for requests to prepare work across saved bots, rather than merely listing proposed owners. Every task needs a concrete deliverable and acceptance criteria. Draft creation starts no models or jobs. The user starts execution in Workflows; this tool cannot grant approvals or launch work.", parameters: {
     type: "object", properties: { action: { type: "string", enum: ["create", "read", "list"] }, id: { type: "string" }, tasks: { type: "array", items: { type: "object", properties: {
@@ -331,7 +338,7 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "create_document",
-      description: "Save a downloadable report or file (md, csv, json, html, svg, txt). For a chart or bar graph, create a self-contained SVG with clear labels, units, legend, accessible title/description, readable colors, and the supplied data only; SVG files are previewable in the app and downloadable as artifacts. You may also save the underlying data as CSV. For html, remote images are fetched and embedded and the result lists QA issues (broken images, low contrast, missing tags): fix every listed issue and save again with the same filename.",
+      description: "Save a downloadable report or file (md, csv, json, html, svg, txt). HTML artifact previews restrict JavaScript. Use native details/summary, CSS and anchor navigation for controls that work in this preview. Use workspace code tools for applications that require a JavaScript build/runtime. For a chart or bar graph, create a self-contained SVG with clear labels, units, legend, accessible title/description, readable colors, and the supplied data only; SVG files are previewable in the app and downloadable as artifacts. You may also save the underlying data as CSV. For html, remote images are fetched and embedded and the result lists QA issues (broken images, low contrast, missing tags): fix every listed issue and save again with the same filename.",
       parameters: {
         type: "object",
         properties: {
@@ -351,7 +358,7 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       name: "generate_image",
       description:
         "Generate an image from a text description (e.g. a social media graphic, icon, or illustration) " +
-        "using an AI image model. Costs real money per call - write one clear, detailed prompt rather than " +
+        "using an AI image model. For a clone/edit provide reference_image (saved attachment/artifact filename) or one exact reference_selector from the current browser; preserve_layout locks the layout. Never substitute a description for the reference pixels. Costs real money per call - write one clear, detailed prompt rather than " +
         "generating several variations unless the user specifically asked for options.",
       parameters: {
         type: "object",
@@ -359,15 +366,17 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           prompt: { type: "string", description: "Detailed description of the image to generate." },
           size: {
             type: "string",
-            enum: ["1024x1024", "1024x1536", "1536x1024"],
-            description: "Image dimensions. Defaults to 1024x1024 (square)."
+            description: "Image dimensions, e.g. 1024x1024, 1024x1536, 1536x1024, or auto. Edits default to auto to preserve reference framing. Custom dimensions require provider support."
           },
           quality: {
             type: "string",
             enum: ["low", "medium", "high"],
             description: "Rendering quality/cost tier. Defaults to 'medium'."
           },
-          filename: { type: "string", description: "Optional filename (without extension)." }
+          filename: { type: "string", description: "Optional filename (without extension)." },
+          reference_image: { type:"string", description:"Exact saved image filename or /api/artifacts/ image path. Use the source reference, not the rejected output." },
+          reference_selector: { type:"string", description:"One exact visible image/design element in the current connected browser, captured as the editing reference. Mutually exclusive with reference_image." },
+          preserve_layout: { type:"boolean", description:"True for faithful clones/same-format corrections. Requires actual reference pixels." }
         },
         required: ["prompt"]
       }
@@ -635,6 +644,8 @@ export interface ToolExecutionResult {
   /** Application-assigned result budget class; never supplied by model arguments. */
   contextClass?: "code";
   artifactUrl?: string;
+  /** Pixels returned to the model for visual verification, never logged as tool text. */
+  visualImages?: string[];
   terminalEntry?: TerminalCommandEntry;
   terminal?: "finish" | "fail";
   /** Set by generate_image so the caller can record real cost against a usage/pricing model
@@ -880,30 +891,147 @@ async function scrapeWebSearch(query: string): Promise<string> {
   return results.slice(0, 8).join("\n\n");
 }
 
+const CALC_FUNCTIONS: Record<string, (...args: number[]) => number> = {
+  abs: Math.abs,
+  ceil: Math.ceil,
+  floor: Math.floor,
+  round: Math.round,
+  sqrt: Math.sqrt,
+  pow: Math.pow,
+  log: Math.log,
+  log2: Math.log2,
+  log10: Math.log10,
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  min: Math.min,
+  max: Math.max
+};
+
+const CALC_CONSTANTS: Record<string, number> = {
+  PI: Math.PI,
+  E: Math.E
+};
+
 function runCalculation(expression: string): string {
   const cleaned = expression.trim();
-  if (!cleaned || /[;{}[\]`$]|import|require|process|global|window|document|fetch/i.test(cleaned)) {
+  if (!cleaned || cleaned.length > 2000) {
     throw new Error("Invalid mathematical expression.");
   }
-  const mathContext = {
-    abs: Math.abs,
-    ceil: Math.ceil,
-    floor: Math.floor,
-    round: Math.round,
-    sqrt: Math.sqrt,
-    pow: Math.pow,
-    log: Math.log,
-    log10: Math.log10,
-    sin: Math.sin,
-    cos: Math.cos,
-    tan: Math.tan,
-    min: Math.min,
-    max: Math.max,
-    PI: Math.PI,
-    E: Math.E
+  type CalcToken =
+    | { type: "number"; value: number }
+    | { type: "ident"; value: string }
+    | { type: "op"; value: string }
+    | { type: "lparen" }
+    | { type: "rparen" }
+    | { type: "comma" };
+  const tokens: CalcToken[] = [];
+  let i = 0;
+  while (i < cleaned.length) {
+    const ch = cleaned[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if ((ch >= "0" && ch <= "9") || (ch === "." && i + 1 < cleaned.length && cleaned[i + 1] >= "0" && cleaned[i + 1] <= "9")) {
+      const m = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(cleaned.slice(i));
+      if (!m) throw new Error("Invalid mathematical expression.");
+      const num = Number(m[0]);
+      if (!Number.isFinite(num)) throw new Error("Number out of range.");
+      tokens.push({ type: "number", value: num });
+      i += m[0].length;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      const m = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(cleaned.slice(i));
+      if (!m) throw new Error("Invalid mathematical expression.");
+      tokens.push({ type: "ident", value: m[0] });
+      i += m[0].length;
+      continue;
+    }
+    if (ch === "*" && cleaned[i + 1] === "*") { tokens.push({ type: "op", value: "**" }); i += 2; continue; }
+    if ("+-*/%^".includes(ch)) { tokens.push({ type: "op", value: ch === "^" ? "**" : ch }); i++; continue; }
+    if (ch === "(") { tokens.push({ type: "lparen" }); i++; continue; }
+    if (ch === ")") { tokens.push({ type: "rparen" }); i++; continue; }
+    if (ch === ",") { tokens.push({ type: "comma" }); i++; continue; }
+    throw new Error("Invalid mathematical expression.");
+  }
+  let pos = 0;
+  let depth = 0;
+  const peek = () => tokens[pos];
+  const consume = () => { const t = tokens[pos++]; if (!t) throw new Error("Unexpected end of expression."); return t; };
+  const parseExpr = (): number => {
+    let left = parseTerm();
+    while (peek()?.type === "op" && ((peek() as { type: "op"; value: string }).value === "+" || (peek() as { type: "op"; value: string }).value === "-")) {
+      const op = (consume() as { type: "op"; value: string }).value;
+      const right = parseTerm();
+      left = op === "+" ? left + right : left - right;
+    }
+    return left;
   };
-  const fn = new Function(...Object.keys(mathContext), `"use strict"; return (${cleaned});`);
-  const value = fn(...Object.values(mathContext));
+  const parseTerm = (): number => {
+    let left = parseUnary();
+    while (peek()?.type === "op" && ["*", "/", "%"].includes((peek() as { type: "op"; value: string }).value)) {
+      const op = (consume() as { type: "op"; value: string }).value;
+      const right = parseUnary();
+      if (op === "*") left *= right;
+      else if (op === "/") left /= right;
+      else left %= right;
+    }
+    return left;
+  };
+  const parseUnary = (): number => {
+    if (peek()?.type === "op" && ((peek() as { type: "op"; value: string }).value === "+" || (peek() as { type: "op"; value: string }).value === "-")) {
+      const op = (consume() as { type: "op"; value: string }).value;
+      const val = parseUnary();
+      return op === "-" ? -val : val;
+    }
+    return parsePower();
+  };
+  const parsePower = (): number => {
+    const base = parsePrimary();
+    if (peek()?.type === "op" && (peek() as { type: "op"; value: string }).value === "**") {
+      consume();
+      return Math.pow(base, parseUnary());
+    }
+    return base;
+  };
+  const parsePrimary = (): number => {
+    if (++depth > 64) throw new Error("Expression nesting too deep.");
+    try {
+      const tok = peek();
+      if (!tok) throw new Error("Unexpected end of expression.");
+      if (tok.type === "number") { consume(); return tok.value; }
+      if (tok.type === "lparen") {
+        consume();
+        const v = parseExpr();
+        if (peek()?.type !== "rparen") throw new Error("Missing closing parenthesis.");
+        consume();
+        return v;
+      }
+      if (tok.type === "ident") {
+        consume();
+        const name = tok.value.startsWith("Math.") ? tok.value.slice(5) : tok.value;
+        if (peek()?.type === "lparen") {
+          const fn = Object.prototype.hasOwnProperty.call(CALC_FUNCTIONS, name) ? CALC_FUNCTIONS[name] : undefined;
+          if (!fn) throw new Error(`Unsupported function: ${tok.value}`);
+          consume();
+          const args: number[] = [];
+          if (peek()?.type !== "rparen") {
+            args.push(parseExpr());
+            while (peek()?.type === "comma") { consume(); args.push(parseExpr()); }
+          }
+          if (peek()?.type !== "rparen") throw new Error("Missing closing parenthesis.");
+          consume();
+          return fn(...args);
+        }
+        if (Object.prototype.hasOwnProperty.call(CALC_CONSTANTS, name)) return CALC_CONSTANTS[name];
+        throw new Error(`Unsupported identifier: ${tok.value}`);
+      }
+      throw new Error("Invalid mathematical expression.");
+    } finally {
+      depth--;
+    }
+  };
+  const value = parseExpr();
+  if (pos < tokens.length) throw new Error("Invalid mathematical expression.");
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new Error(`Expression did not evaluate to a finite number: ${String(value)}`);
   }
@@ -1239,7 +1367,7 @@ export async function executeTool(
           return { ok: false, message: "Invalid upload markId: must be a positive integer." };
         }
         await controller.uploadFile(path, typeof toolInput.selector === "string" ? toolInput.selector : undefined, markId);
-        return { ok: true, message: `Attached "${filename}" to the page's file input. Check the uploaded preview, save the draft, and reopen it to verify the image persisted before claiming success.` };
+        return { ok: true, message: `Attached "${filename}" to the page's file input. Inspect the updated preview and proceed to the next step (e.g., Next, Share, or Save).` };
       }
       case "type_mark": {
         const markId = Math.trunc(Number(toolInput.markId));
@@ -1405,10 +1533,17 @@ export async function executeTool(
         }
         await writeFile(fullPath, formatted, "utf8");
         const artifactUrl = artifactUrlFor(safeFilename);
+        const configuredOrigin = process.env.OPEN_BOTS_UI_ORIGIN || (process.env.BROWSER_AGENT_UI_PORT ? `http://127.0.0.1:${process.env.BROWSER_AGENT_UI_PORT}` : "");
+        let previewNote = "";
+        if (format === "html" && configuredOrigin) {
+          const preview = new URL(artifactUrl, configuredOrigin);
+          preview.searchParams.set("v",createHash("sha256").update(formatted).digest("hex").slice(0,16));
+          previewNote = `\nRendered preview: ${preview.href}. Use navigate with this exact versioned URL in a new tab, then inspect the rendered page. Do not add preview=1 (that returns JSON metadata). No terminal command or filesystem search is needed.`;
+        }
         return {
           ok: true,
           artifactUrl,
-          message: `Created document "${safeFilename}" (Download: ${artifactUrl}).${qualityNote}`
+          message: `Created document "${safeFilename}" (Download: ${artifactUrl}).${qualityNote}${previewNote}`
         };
       }
       case "generate_image": {
@@ -1416,9 +1551,31 @@ export async function executeTool(
         if (!prompt) {
           return { ok: false, message: "generate_image requires a non-empty prompt." };
         }
-        const size = ["1024x1024", "1024x1536", "1536x1024"].includes(String(toolInput.size))
-          ? (toolInput.size as "1024x1024" | "1024x1536" | "1536x1024")
-          : "1024x1024";
+        if(toolInput.reference_image&&toolInput.reference_selector) return {ok:false,message:"Choose either reference_image or reference_selector, not both."};
+        let reference:ImageReference|undefined;
+        let referenceFilename:string|undefined;
+        if(typeof toolInput.reference_image==="string"&&toolInput.reference_image.trim()) {
+          const raw=toolInput.reference_image.trim().replace(/^\/(?:api\/)?artifacts\//,"");
+          if(!/^[a-zA-Z0-9._-]+\.(?:png|jpe?g|webp)$/i.test(raw))return {ok:false,message:"Use a PNG, JPEG or WebP filename inside the saved artifacts directory."};
+          const base=await realpath(ARTIFACTS_DIR),file=await realpath(join(base,raw));
+          if(!file.startsWith(base+require("node:path").sep)||!(await stat(file)).isFile())return {ok:false,message:"Reference image must stay inside the saved artifacts directory."};
+          if((await stat(file)).size > envInteger("BROWSER_AGENT_IMAGE_REFERENCE_MAX_BYTES", 20_000_000, 1, 100_000_000))return {ok:false,message:"Reference image exceeds the configured size limit."};
+          const bytes=await readFile(file);
+          const valid=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) || (bytes[0]===255&&bytes[1]===216&&bytes[2]===255) || (bytes.subarray(0,4).toString()==="RIFF"&&bytes.subarray(8,12).toString()==="WEBP");
+          if(!valid)return {ok:false,message:"Reference file is not a supported image. No image request was sent."};
+          const mime=/\.png$/i.test(raw)?"image/png":/\.webp$/i.test(raw)?"image/webp":"image/jpeg";
+          reference={bytes,filename:raw,mime};referenceFilename=raw;
+        } else if(typeof toolInput.reference_selector==="string"&&toolInput.reference_selector.trim()) {
+          const bytes=await controller.captureReferenceImage(toolInput.reference_selector.trim());
+          referenceFilename=`design-reference-${Date.now()}.png`;
+          await mkdir(ARTIFACTS_DIR,{recursive:true});await writeFile(join(ARTIFACTS_DIR,referenceFilename),bytes,{mode:0o600});
+          reference={bytes,filename:referenceFilename,mime:"image/png"};
+        }
+        const requestedSize=String(toolInput.size||(reference?"auto":"1024x1024"));
+        if(requestedSize!=="auto"&&!/^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$/.test(requestedSize))return {ok:false,message:"Use auto or valid WIDTHxHEIGHT image dimensions supported by the configured model."};
+        const sourceSize=reference&&toolInput.preserve_layout===true&&process.env.OPENAI_IMAGE_REFERENCE_SIZE_STEP
+          ?referenceImageSize(reference.bytes,envInteger("OPENAI_IMAGE_REFERENCE_SIZE_STEP",16),envInteger("OPENAI_IMAGE_MIN_PIXELS",655360,1,100_000_000),envInteger("OPENAI_IMAGE_MAX_PIXELS",8294400,1,100_000_000),envInteger("OPENAI_IMAGE_MAX_EDGE",3840,16,32768)):undefined;
+        const size=sourceSize || (reference&&toolInput.preserve_layout===true ? "auto" : requestedSize);
         const quality = ["low", "medium", "high"].includes(String(toolInput.quality))
           ? (toolInput.quality as "low" | "medium" | "high")
           : "medium";
@@ -1426,10 +1583,12 @@ export async function executeTool(
         if (!apiKey) {
           return { ok: false, message: "OPENAI_API_KEY is not set; image generation needs an OpenAI API key." };
         }
-        const imageModel = process.env.OPENAI_IMAGE_MODEL?.trim();
+        const imageModel = (reference && process.env.OPENAI_IMAGE_EDIT_MODEL?.trim()) || process.env.OPENAI_IMAGE_MODEL?.trim();
         if (!imageModel) return { ok: false, message: "Set OPENAI_IMAGE_MODEL in .env to enable image generation." };
         const imageClient = new OpenAI({ apiKey });
-        const response = await imageClient.images.generate({ model: imageModel, prompt, size, quality, n: 1 }, { signal });
+        const fidelity=process.env.OPENAI_IMAGE_EDIT_INPUT_FIDELITY?.trim();
+        if(fidelity&&fidelity!=="low"&&fidelity!=="high")return {ok:false,message:"OPENAI_IMAGE_EDIT_INPUT_FIDELITY must be low/high or unset for models that do not accept it."};
+        const response = await generateReferencedImage(imageClient,{model:imageModel,prompt,size,quality,reference,preserveLayout:toolInput.preserve_layout===true,...(fidelity?{inputFidelity:fidelity as "low"|"high"}:{})},signal);
         const imageData = response.data?.[0]?.b64_json;
         if (!imageData) {
           return { ok: false, message: "Image generation returned no image data." };
@@ -1446,8 +1605,10 @@ export async function executeTool(
         return {
           ok: true,
           artifactUrl,
+          visualImages: ["data:image/png;base64,"+imageData],
           message:
-            `Generated image "${safeFilename}" (${size}, ${quality} quality).\n` +
+            `Generated image "${safeFilename}" (${size}, ${quality} quality; ${reference?"reference-image edit":"text generation"}).\n` +
+            (referenceFilename?`Reference used: ${artifactUrlFor(referenceFilename)}. Compare the output against this source before claiming fidelity.\n`:"") +
             `![${safeFilename}](${artifactUrl})\n` +
             `Download: ${artifactUrl}\n` +
             `To attach this image, call upload_file(filename="${safeFilename}", effect="reversible") on the editor.`,
@@ -1481,7 +1642,15 @@ export async function executeTool(
           return { ok: true, message: `Directory listing for ${targetPath}:\n${listStr}` };
         }
         if (action === "read") {
-          const content = await readFile(resolved, "utf8");
+          const relTarget = relative(WORKSPACE_ROOT, resolved).split(sep).join("/");
+          if (isPrivateWorkspacePath(relTarget)) {
+            throw new Error(`Reading private or secret file "${targetPath}" is blocked.`);
+          }
+          const info = await stat(resolved);
+          if (info.size > 256 * 1024) {
+            throw new Error(`File "${targetPath}" exceeds the 256 KB read limit. Use code_project to read targeted line ranges.`);
+          }
+          const content = redactSecrets(await readFile(resolved, "utf8"));
           return {
             ok: true,
             message: `Contents of ${targetPath} (${content.length} chars):\n${content.slice(0, 6000)}`

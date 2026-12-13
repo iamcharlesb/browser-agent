@@ -22,7 +22,7 @@ const unique = (items: string[], limit: number): string[] => [...new Set(items)]
 export const emptyTaskMemory = (): TaskMemory => ({ version: 1, turns: [], artifacts: [], corrections: [], failures: [], lastUrl: "" });
 
 const USER_REQUEST_CORE = /^.*?User request:\s*/i;
-const ACTION_OBJECTIVE = /\b(?:write|create|publish|upload|edit|analy[sz]e|research|audit|fix|build|implement|optimi[sz]e|find|export|compare|summari[sz]e|draft|keyword|gsc|ga4)\b/i;
+const ACTION_OBJECTIVE = /\b(?:plan|schedule|organize|prepare|book|research|write|create|publish|upload|edit|analy[sz]e|audit|fix|build|implement|optimi[sz]e|find|export|compare|summari[sz]e|draft|keyword|gsc|ga4)\b/i;
 const SIDE_QUESTION = /\b(?:capabilit|do you have|can you (?:schedule|help)|what can you)\b/i;
 /** Short continuations must not replace a substantial established objective. */
 const VAGUE_FOLLOW_UP = /^(?:continue(?: the (?:conversation|interrupted task)[^.]*\.)?\s*)?(?:user request:\s*)?(?:now |please |can you |could you )?(?:find from|search the|try again|go ahead|do (?:it|that)|continue|same|from google)\b|\b(?:the list|those|them|that one|this one|same (?:one|thing)|as (?:i|we) (?:said|mentioned)|above)\b/i;
@@ -46,6 +46,7 @@ function mergeShoppingClarification(existing: string | undefined, value: string)
 
 function shouldReplaceObjective(existing: string | undefined, value: string): boolean {
   const core = requestCore(value);
+  if (/^(?:new (?:task|goal|request)|switch (?:topics|gears))\s*[:,-]\s*\S/i.test(core)) return true;
   if (!core || isUserCorrectionOrRule(value) || SIDE_QUESTION.test(value) || !ACTION_OBJECTIVE.test(core)) return false;
   if (!existing) return true;
   if (VAGUE_FOLLOW_UP.test(value) || VAGUE_FOLLOW_UP.test(core)) return false;
@@ -110,7 +111,8 @@ export function recentConversationContext(turns: MemoryTurn[], limit = 8): strin
 }
 
 export function rememberTurn(state: TaskMemory, role: MemoryTurn["role"], text: string): TaskMemory {
-  const value = clean(text, 2400);
+  // Keep attachments available to this run without making filenames future instructions.
+  const value = clean(role === "user" ? text.split("\n\nUSER ATTACHMENTS (", 1)[0] : text, 2400);
   if (!value || (state.turns.at(-1)?.role === role && state.turns.at(-1)?.text === value)) return state;
   const turns = [...state.turns, { role, text: value }];
   return {
@@ -126,8 +128,8 @@ export function rememberTurn(state: TaskMemory, role: MemoryTurn["role"], text: 
       : state.objective,
     // Preserve the original request alongside recent turns through unrelated side questions.
     turns: turns.length > 32 ? [...turns.slice(0, 4), ...turns.slice(-28)] : turns,
-    corrections: role === "user" && isUserCorrectionOrRule(text)
-      ? unique([...state.corrections, clean(text, 600)], 8) : state.corrections
+    corrections: role === "user" && isUserCorrectionOrRule(requestCore(value))
+      ? unique([...state.corrections, clean(requestCore(value), 600)], 8) : state.corrections
   };
 }
 
