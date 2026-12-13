@@ -1771,7 +1771,7 @@ dialog::backdrop {
   line-height: 1.65;
 }
 .message.agent:has(.step-details) {
-  margin-bottom: -6px;
+  margin-bottom: 8px;
 }
 .message.agent:has(.step-details) .message-label {
   display: none;
@@ -1854,6 +1854,8 @@ dialog::backdrop {
   padding: 6px 11px;
   border-radius: 6px;
 }
+.message.agent:has(.step-details:not([open])) .msg-feedback { display:none; }
+.step-badge { flex-shrink:0; }
 .step-details {
   margin: 0;
 }
@@ -8756,6 +8758,17 @@ body {
       if (e.role === "agent") {
         var saved = document.createElement("div");
         saved.innerHTML = cleanedHtml;
+        var activityDetails = saved.querySelector('.step-details');
+        if (activityDetails) {
+          activityDetails.removeAttribute("open");
+          var activityList = activityDetails.querySelector('.step-items-list');
+          saved.querySelectorAll('.run-plan').forEach(function(plan) {
+            if (activityList && !activityList.contains(plan)) activityList.prepend(plan);
+          });
+          var latestActivity = activityDetails.querySelector('.step-summary-latest');
+          if (latestActivity && /^View:.*Scope:/.test(latestActivity.textContent)) latestActivity.textContent = 'Reading the page';
+        }
+
         var walker = document.createTreeWalker(saved, NodeFilter.SHOW_TEXT);
         var nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -10775,7 +10788,7 @@ body {
     var stepText = String(event.message || event.toolName || "").trim();
     return tool === "update_plan" ? "Updating the action plan" : tool === "web_search" ? "Searching the web"
         : tool === "navigate" ? "Opening a page"
-        : tool === "extract_page_data" ? "Reading the page"
+        : tool === "extract_page_data" || tool === "inspect_view" ? "Reading the page"
         : tool === "run_terminal_command" ? "Working in the terminal"
         : tool === "schedule_task" ? "Setting up your schedule"
         : tool === "delegate_to_bot" ? "Checking with a specialist"
@@ -10811,7 +10824,7 @@ body {
         : record.lastStep ? runStepActivity(record.lastStep) : "Thinking…"
       : queued ? "Queued for an available execution slot." : "";
     stepCounter.textContent = record && record.lastStep ? "Step " + record.lastStep.step : "";
-    setRunPresence(record && !waitingForRunInput ? status.textContent : null);
+    setRunPresence(record && !waitingForRunInput && !liveStepFeedBubble ? status.textContent : null);
     if (renderPending && record && record.pendingEvent) {
       var pending = record.pendingEvent;
       if (pending.type === "privileged_approval_required" || !record.pendingRendered) {
@@ -10868,7 +10881,7 @@ body {
         record.stepRows = record.stepRows.slice(-50);
         var bgStepSpeaker = owner.kind === "huddle" && availableHuddleBots(owner).some(function(bot) { return bot.name === record.botName; }) ? record.botName : "";
         record.planMarkup = renderActionPlan(event) || record.planMarkup || "";
-        var markup = record.planMarkup + '<details class="step-details"'  + (bgStepSpeaker ? ' data-huddle-speaker="' + esc(bgStepSpeaker) + '"' : '') + '><summary><span class="step-badge">' + record.stepRows.length + ' steps</span> Background work</summary><div class="step-items-list">' + record.stepRows.join("") + '</div></details>';
+        var markup = '<details class="step-details"'  + (bgStepSpeaker ? ' data-huddle-speaker="' + esc(bgStepSpeaker) + '"' : '') + '><summary><span class="step-badge">' + record.stepRows.length + ' steps</span> Background work</summary><div class="step-items-list">' + record.planMarkup + record.stepRows.join("") + '</div></details>';
         if (!record.backgroundStepRecord) record.backgroundStepRecord = persistMessage("agent", markup, "step-feed");
         else { record.backgroundStepRecord.html = markup; saveAgents(); }
       }
@@ -11383,7 +11396,7 @@ body {
       var stepText = e.message || e.toolName || "working";
       var activity = runStepActivity(e);
       status.textContent = "Step " + e.step + ": " + activity;
-      setRunPresence(activity);
+      setRunPresence(null);
       var stepExpression = PiloCharacters.forStep(e);
       document.querySelectorAll(".run-presence .agent-avatar, #chip-avatar").forEach(function(el) {
         setBotExpression(el, stepExpression);
@@ -11438,7 +11451,7 @@ body {
       if (planMarkup) {
         var previousPlan = liveStepFeedBubble.querySelector(".run-plan");
         if (previousPlan) previousPlan.remove();
-        liveStepFeedBubble.insertAdjacentHTML("afterbegin", planMarkup);
+        liveStepFeedBubble.querySelector(".step-items-list").insertAdjacentHTML("afterbegin", planMarkup);
         if (followLatest) messages.scrollTop = messages.scrollHeight;
       }
       // Persist the grouped feed while streaming so reloads and follow-ups retain every step.

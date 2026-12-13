@@ -42,7 +42,7 @@ test('Pilo ownership, closed huddle members, drafts and reopening remain isolate
       if(localStorage.getItem('productGapSeed'))return;
       localStorage.setItem('productGapSeed','1');
       localStorage.setItem('agentFireworksAgentsV2',JSON.stringify([
-        {id:'pilo-companion',profileId:'pilo-companion',name:'Pilo',isCompanion:true,transcript:[{role:'user',html:'Pilo private context'},{role:'agent',html:'Pilo owns this conversation'}]},
+        {id:'pilo-companion',profileId:'pilo-companion',name:'Pilo',isCompanion:true,transcript:[{role:'user',html:'Pilo private context'},{role:'agent',html:'Pilo owns this conversation'}, {role:'agent',cls:'step-feed',html:'<ol class="run-plan"><li>Review three profiles</li></ol><details class="step-details" open><summary><span class="step-summary-latest">View: https://example.test/ | Scope: current page | Found: true</span></summary><div class="step-items-list"><div class="step-item">Inspection evidence</div></div></details>'}]},
         {id:'seo',name:'SEO Specialist',description:'SEO',transcript:[{role:'user',html:'SEO private context'}]},
         {id:'founder',profileId:'founder-operator',name:'Founder Operator',transcript:[{role:'user',html:'Founder private context'}]},
         {id:'team',kind:'huddle',name:'Huddle: continuity',participantIds:['seo','founder'],transcript:[]}
@@ -62,9 +62,20 @@ test('Pilo ownership, closed huddle members, drafts and reopening remain isolate
     await page.goto('http://localhost:8899/');
     await page.locator('#pilo-companion-row').click();
     assert.equal(await page.locator('#chip-name').textContent(),'Pilo');
+    const activity = page.locator('.step-details');
+    assert.equal(await activity.getAttribute('open'), null);
+    assert.equal(await activity.locator('.run-plan').isVisible(), false);
+    assert.equal(await activity.locator('.step-summary-latest').innerText(), 'Reading the page');
+    assert.equal(await page.locator('.message:has(.step-details) .msg-feedback').isVisible(), false);
+    await activity.locator('summary').click();
+    assert.equal(await activity.locator('.run-plan').isVisible(), true);
+    assert.match(await activity.innerText(), /Inspection evidence/);
+    await activity.locator('summary').click();
+
     assert.match(await page.locator('#messages').innerText(),/Pilo private context/);
     assert.doesNotMatch(await page.locator('#messages').innerText(),/SEO private|Founder private/);
     await page.locator('#prompt').fill('Pilo unfinished draft');
+    await page.locator('#toggle-sidebar-btn').click();
     await page.locator('[data-agent-id="founder"] .agent-delete').click();
     const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('agentFireworksAgentsV2')||'[]'));
     assert.equal(stored.find((a:any)=>a.id==='founder').sidebarHidden,true);
