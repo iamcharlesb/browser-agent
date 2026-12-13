@@ -105,7 +105,28 @@ test('Pilo ownership, closed huddle members, drafts and reopening remain isolate
       document.documentElement.classList.add("desktop-mac");
       document.querySelector("#app")!.classList.add("sidebar-collapsed");
     });
-    await page.locator("#toggle-browser-btn").click();
+    await page.locator("#pane-collapse-btn").click();
+    assert.equal(await page.locator("#toggle-browser-btn, #pane-tab-browser").count(),0);
+    const nextTab = (url:string) => page.waitForRequest(req => req.url().endsWith("/api/login/input") &&
+      req.method() === "POST" && req.postDataJSON().type === "new_tab" && req.postDataJSON().url === url, {timeout:4000});
+    const blank = nextTab("about:blank");
+    await page.locator("#pane-new-tab-btn").click();
+    await page.locator('[data-launch="browser"]').click();
+    await blank;
+    assert.equal(await page.locator("#browser-address").isVisible(), true);
+    await page.locator("#pane-new-tab-btn").click();
+    const example = "https://www.instagram.com/example.test/?a=1&b=2";
+    await page.locator("#launcher-search-input").fill(example);
+    const opened = nextTab(example);
+    await page.locator("#launcher-search-input").press("Enter");
+    await opened;
+    await page.locator("#pane-new-tab-btn").click();
+    assert.equal(await page.locator("#launcher-search-input").inputValue(),"");
+    await page.locator('[data-launch="browser"]').click();
+    assert.equal(await page.locator("#pane-collapse-btn").getAttribute("aria-expanded"), "true");
+    await page.locator("#pane-collapse-btn").click();
+    assert.equal(await page.locator("#browser-panel").isVisible(),false);
+    await page.locator("#pane-collapse-btn").click();
     for (const width of [1435,1100]) {
       await page.setViewportSize({width,height:850});
       await page.waitForFunction(() => {
@@ -125,7 +146,7 @@ test('Pilo ownership, closed huddle members, drafts and reopening remain isolate
       }), undefined, {timeout:3000});
       assert.equal(await page.locator("#profile-name").isVisible(), !collapsed);
     }
-    assert.equal(await page.locator("#topbar #toggle-terminal-btn, #topbar #toggle-browser-btn").count(), 2);
+    assert.equal(await page.locator("#topbar #toggle-terminal-btn, #topbar #pane-collapse-btn").count(), 2);
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('openBotsDeletedIds')||'[]').includes('founder')),false);
   }finally{await browser.close()}
 });

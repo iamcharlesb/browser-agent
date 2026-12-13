@@ -24,6 +24,20 @@ function safeFaviconUrl(value) {
   }
 }
 
+const fs = require("node:fs");
+const path = require("node:path");
+
+// Never replay credentials, sign-in callbacks or non-web schemes on startup.
+function restorableUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+        /\b(?:logout|signout|oauth2?|callback|reset-password|magic-link)\b/i.test(url.pathname) ||
+        /(?:token|secret|password|signature|api_key|[?&#]code=)/i.test(url.search + url.hash)) return "about:blank";
+    return url.href;
+  } catch { return "about:blank"; }
+}
+
 class BrowserWorkspace {
   constructor({ WebContentsView, session, resolveSession, onChange = () => {}, onShortcut = () => {}, onContextMenu = null, onPopoutToggle = null }) {
     this.WebContentsView = WebContentsView;
@@ -53,7 +67,7 @@ class BrowserWorkspace {
     this.window = window;
     this.poppedOut = Boolean(poppedOut);
     for (const tab of this.tabs) window.contentView.addChildView(tab.view);
-    if (!this.tabs.length) this.newTab("about:blank");
+    if (!this.tabs.length) this.restoreTabs();
     this.layout();
     this.changed();
   }
@@ -97,7 +111,43 @@ class BrowserWorkspace {
     return "New Tab";
   }
 
-  changed() { if (!this.pendingPopups) this.onChange(this.snapshot()); }
+  restoreTabs() {
+    let saved;
+    const dir = this.session?.storagePath;
+    if (dir) {
+      try { saved = JSON.parse(fs.readFileSync(path.join(dir, "pilo-tabs.json"), "utf8")); }
+      catch { /* First launch or damaged session file. */ }
+    }
+    const urls = Array.isArray(saved?.urls) && saved.urls.length ? saved.urls : ["about:blank"];
+    this.restoring = true;
+    try {
+      for (const url of urls) this.newTab(restorableUrl(url));
+      this.activeId = this.tabs[saved?.selected]?.id || this.tabs[0].id;
+    } finally { this.restoring = false; }
+  }
+
+  saveTabs() {
+    clearTimeout(this.saveTimer);
+    const dir = this.session?.storagePath;
+    if (!dir || !this.tabs.length || this.pendingPopups) return;
+    try {
+      const urls = this.tabs.map(tab => restorableUrl(tab.view.webContents.getURL() || tab.initialUrl));
+      const selected = this.tabs.indexOf(this.active());
+      const file = path.join(dir, "pilo-tabs.json");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file + ".tmp", JSON.stringify({ urls, selected }), { mode: 0o600 });
+      fs.renameSync(file + ".tmp", file);
+    } catch { console.warn("Could not save Pilo browser tabs."); }
+  }
+
+  changed() {
+    if (this.pendingPopups || this.restoring) return;
+    this.onChange(this.snapshot());
+    if (this.session?.storagePath && this.tabs.length) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => this.saveTabs(), 500);
+    }
+  }
 
   newTab(url, popupOptions = null) {
     const target = resolveBrowserUrl(url);
@@ -113,7 +163,7 @@ class BrowserWorkspace {
       throw error;
     }
     // Keep browser identity unmodified. Automation target IDs stay on the private broker.
-    const tab = { id, view, favicon: "" };
+    const tab = { id, view, favicon: "", initialUrl: target };
     this.tabs.push(tab);
     this.activeId = id;
     this.window?.contentView.addChildView(view);
@@ -216,6 +266,7 @@ class BrowserWorkspace {
     const nextId = typeof profileId === "string" && /^(?:default|[0-9a-f-]{36})$/.test(profileId) ? profileId : "default";
     if (nextId === this.profileId) return this.snapshot();
     const attachedWindow = this.window;
+    this.saveTabs();
     this.profileId = nextId;
     this.session = this.resolveSession(nextId);
     const oldTabs = this.tabs;
@@ -225,7 +276,7 @@ class BrowserWorkspace {
       attachedWindow?.contentView.removeChildView(tab.view);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
     }
-    if (attachedWindow) this.newTab("about:blank");
+    if (attachedWindow) this.restoreTabs();
     this.layout();
     this.changed();
     return this.snapshot();
@@ -283,6 +334,7 @@ class BrowserWorkspace {
   }
 
   dispose() {
+    this.saveTabs();
     const tabs = this.tabs;
     this.tabs = [];
     for (const tab of tabs) {

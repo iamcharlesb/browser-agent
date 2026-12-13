@@ -53,7 +53,7 @@ async function freePort() {
     const errors = [];
     ui.on('pageerror', error => errors.push(error.message));
     console.log("Window URL:", ui.url());
-    await ui.waitForFunction(() => window.openBotsDesktop && document.querySelector('#toggle-browser-btn'));
+    await ui.waitForFunction(() => window.openBotsDesktop && document.querySelector('#pane-collapse-btn'));
     ui.setDefaultTimeout(15000);
     ui.setDefaultNavigationTimeout(15000);
     await ui.waitForTimeout(600);
@@ -94,7 +94,7 @@ async function freePort() {
     assert.equal(initialStatus.browserConnection.available, true, 'Native browser is available before agent attachment');
     assert.equal(initialStatus.hasBrowserSession, false);
     assert.equal(initialStatus.tabs.length, 1);
-    await ui.locator('#toggle-browser-btn').click();
+    await ui.locator('#pane-collapse-btn').click();
     await ui.locator('#pane-expand-btn').click();
     await ui.waitForFunction(() => {
       const panel = document.querySelector('#browser-panel').getBoundingClientRect();
@@ -109,7 +109,7 @@ async function freePort() {
     await ui.locator('#pane-collapse-btn').click();
     assert.equal(await ui.locator('#browser-expand-btn').getAttribute('aria-pressed'), 'false');
     assert.equal(await ui.locator('#pane-expand-btn').getAttribute('aria-pressed'), 'false');
-    await ui.locator('#toggle-browser-btn').click();
+    await ui.locator('#pane-collapse-btn').click();
     // Keep a full-width text row and docked composer at different split widths.
     console.log('Checking composer layout.');
     for (const width of ['360px', '38%', '65%']) {

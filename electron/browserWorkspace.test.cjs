@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { BrowserWorkspace, resolveBrowserUrl } = require("./browserWorkspace");
 
-function fixture() {
+function fixture(options = {}) {
   class View {
     constructor(options) {
       this.options = options;
@@ -24,7 +24,7 @@ function fixture() {
   }
   const children = new Set();
   const window = { contentView: { addChildView(view) { children.add(view); }, removeChildView(view) { children.delete(view); } } };
-  const workspace = new BrowserWorkspace({ WebContentsView: View, session: { getUserAgent: () => "Browser" } });
+  const workspace = new BrowserWorkspace({ WebContentsView: View, session: { getUserAgent: () => "Browser" }, ...options });
   workspace.attach(window);
   workspace.visible = true;
   workspace.setBounds({ x: 20, y: 30, width: 800, height: 600 });
@@ -214,4 +214,37 @@ test("popup lifecycle events cannot query DevTools targets before createWindow r
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(workspace.snapshot().tabs.length, 2);
   assert.equal(workspace.pendingPopups, 0);
+});
+
+test("relaunch restores ordered tabs and selection independently per persistent profile", async t => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pilo-session-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const resolveSession = id => ({ storagePath: path.join(root, id) });
+  const launch = () => fixture({ session: resolveSession("default"), resolveSession }).workspace;
+  const workspace = launch();
+  await workspace.command({ type: "navigate", url: "https://example.org/one" });
+  workspace.newTab("https://example.org/two?q=test");
+  workspace.newTab("https://example.org/closed");
+  await workspace.command({ type: "close_tab", index: 2 });
+  await workspace.command({ type: "switch_tab", index: 0 });
+  const other = "11111111-1111-4111-8111-111111111111";
+  workspace.setProfile(other);
+  assert.equal(workspace.active().view.webContents.url, "about:blank");
+  await workspace.command({ type: "navigate", url: "https://example.org/other" });
+  workspace.dispose();
+  const reopened = launch();
+  assert.deepEqual(reopened.snapshot().tabs.map(tab => tab.url), ["https://example.org/one", "https://example.org/two?q=test"]);
+  assert.equal(reopened.snapshot().tabs[0].active, true);
+  reopened.setProfile(other);
+  assert.equal(reopened.active().view.webContents.url, "https://example.org/other");
+  reopened.dispose();
+  const file = path.join(root, "default", "pilo-tabs.json");
+  fs.writeFileSync(file, "corrupt");
+  const recovered = launch();
+  assert.equal(recovered.active().view.webContents.url, "about:blank");
+  recovered.newTab("https://example.org/?access_token=sensitive");
+  recovered.dispose();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)).urls, ["about:blank", "about:blank"]);
 });

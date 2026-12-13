@@ -1208,10 +1208,10 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.equal(await page.locator('#agent-engine-select').isVisible(), true);
         assert.equal(await page.locator('#composer-model-select').isVisible(), true);
         await page.locator('#model-choice-modal [data-close-modal]').click();
-        await page.locator('#toggle-browser-btn').click();
+        await page.locator('#pane-collapse-btn').click();
         await page.locator('#pane-expand-btn').click();
         assert.equal(await page.locator('#topbar #pane-tablist').count(), 1, 'expanded pane tabs move into the application header');
-        for (const id of ['review','browser','terminal','marketplace']) assert.equal(await page.locator('#pane-tab-' + id).isVisible(), true);
+        for (const id of ['review','terminal','marketplace']) assert.equal(await page.locator('#pane-tab-' + id).isVisible(), true);
         await page.locator('#pane-tab-terminal').click();
         assert.equal(await page.locator('#topbar #pane-tablist').count(), 1, 'switching utilities retains the expanded header');
         await page.keyboard.press('Escape');

@@ -28,7 +28,7 @@ import { selectedReasoningEffort, type ReasoningEffort, modelCatalog, modelConfi
 /** Local web UI for the browser agent: a chat-style task box with a live step feed. */
 
 import { ensureManagedChrome, managedChromeEnabled } from "./managedChrome";
-import { BROWSER_CONTINUATION, currentBrowserRequest } from "./browserIntent";
+import { BROWSER_CONTINUATION, RECHECK_REQUEST, currentBrowserRequest } from "./browserIntent";
 import { desktopBrowserAvailable, desktopBrowserRequest } from "./desktopBrowser";
 import { emptyTaskMemory, loadTaskMemory, mergeConversationTurns, parseConversationMemory, recentConversationContext, rememberEvent, rememberTurn, saveTaskMemory, taskMemoryContext } from "./taskMemory";
 import { isSearchEngineResultsUrl, isSearchEngineSiteUrl } from "./searchRouting";
@@ -1410,7 +1410,8 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         ? scheduleGrant?.browser === true
         : !options.specialist && !options.finalSynthesis && !browserOptOut);
       if (!internalContinuation) { priorBrowserScope.browserRequested = explicitBrowserRequest || Boolean(activeSession && existingUrl !== "about:blank"); priorBrowserScope.browserOffered = false; }
-      const needsBrowserImmediately = browserAllowed && explicitBrowserRequest && (BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
+      const recheck = RECHECK_REQUEST.test(currentBrowserRequest(body.task));
+      const needsBrowserImmediately = browserAllowed && explicitBrowserRequest && (recheck || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
       let initialBrowserError: string | undefined;
 
       if (!externalController && !activeSession && needsBrowserImmediately) {
@@ -1662,6 +1663,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         taskImages,
         initialBrowserError,
         initialBrowserStateRequired: needsBrowserImmediately,
+        browserHistory: needsBrowserImmediately && !body.scheduleId && !internalContinuation ? body.conversationTurns || [] : undefined,
         skillId: resolvedSkillId,
         onWorkflowPlan: async input => {
           try {
@@ -1897,7 +1899,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         // Scheduled/unattended runs never get run_terminal_command or workspace_file write/append
         // at all (filtered out of the model's tool list below) - nobody is present to approve them.
         allowPrivilegedTools: !body.scheduleId && !options.specialist && !options.finalSynthesis,
-        allowBrowserInteraction: (!body.scheduleId || scheduleGrant?.browser === true) && !options.finalSynthesis,
+        allowBrowserInteraction: !recheck && (!body.scheduleId || scheduleGrant?.browser === true) && !options.finalSynthesis,
         allowBrowserTools: browserAllowed,
         allowBotDelegation: !body.workflowId && !options.finalSynthesis && !options.specialist,
         consultationOnly: Boolean(options.specialist),

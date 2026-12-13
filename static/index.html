@@ -2100,7 +2100,6 @@ dialog::backdrop {
 }
 .browser-tabs[hidden] { display: none !important; }
 .browser-tabs::-webkit-scrollbar { display: none; }
-.workspace-pane-bar:has(#browser-tabs:not([hidden])) #pane-tab-browser { display: none; }
 #app:not(.browser-focus) #workspace-pane-bar .pane-tab:not([aria-selected="true"]) { display: none; }
 #browser-panel:not(.utility-mode):not(.terminal-mode) .workspace-pane-bar:has(#browser-tabs:not([hidden])) .pane-tablist,
 #app:not(.browser-focus):has(#browser-panel:not(.utility-mode):not(.terminal-mode)) #topbar #workspace-pane-bar:has(#browser-tabs:not([hidden])) .pane-tablist { display: none; }
@@ -2362,13 +2361,14 @@ dialog::backdrop {
 }
 .composer-meta {
   width: min(100%, var(--message-column-max-width));
-  margin: 0 auto 8px;
+  margin: 4px auto 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 28px;
+  min-height: 0;
 }
+.composer-meta:has(#status:empty):has(#step-counter:empty) { display:none; }
 #quick-starts {
   display: flex;
   gap: 6px;
@@ -5297,7 +5297,7 @@ body {
 
 /* Codex Floating Pill Composer */
 #composer-wrap {
-  padding: 8px 20px 18px !important;
+  padding: 6px 20px 8px !important;
   background: linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 28%);
 }
 #composer-form {
@@ -5731,10 +5731,10 @@ body {
           <button id="toggle-terminal-btn" class="header-pill-btn" title="Local Terminal (⌘J)" aria-label="Toggle Local Terminal">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
           </button>
-          <button id="toggle-browser-btn" class="header-pill-btn" title="Browser Workspace (⌘B)" aria-label="Toggle Browser Workspace">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/></svg>
-          </button>
         </div>
+          <button type="button" id="pane-collapse-btn" class="header-pill-btn" aria-controls="browser-panel" aria-expanded="false" title="Toggle side pane (⌘B)" aria-label="Toggle side pane">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+          </button>
       </div>
     </header>
 
@@ -6088,10 +6088,6 @@ body {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 18v-6M9 15h6"/></svg>
               <span>Review</span>
             </button>
-            <button type="button" class="pane-tab" role="tab" id="pane-tab-browser" aria-label="Browser" title="Browser" data-pane="browser" aria-selected="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c2.2 2.4 3.2 5.4 3.2 9s-1 6.6-3.2 9c-2.2-2.4-3.2-5.4-3.2-9S9.8 5.4 12 3Z"/></svg>
-              <span>Browser</span>
-            </button>
             <button type="button" class="pane-tab" role="tab" id="pane-tab-terminal" aria-label="Terminal" title="Terminal" data-pane="terminal" aria-selected="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 10 3 2.5L7 15M12 15h5"/></svg>
               <span>Terminal</span>
@@ -6108,9 +6104,6 @@ body {
           <span class="pane-bar-spacer"></span>
           <button type="button" id="pane-expand-btn" class="pane-bar-btn" title="Toggle fullscreen pane" aria-label="Toggle fullscreen pane">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-          </button>
-          <button type="button" id="pane-collapse-btn" class="pane-bar-btn" title="Toggle side pane" aria-label="Toggle side pane">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
           </button>
         </div>
         <div id="workspace-utility-views">
@@ -6931,7 +6924,7 @@ body {
   var statusBadge = document.getElementById("status-badge");
   var statusBadgeText = document.getElementById("status-badge-text");
   var stopRunBtn = document.getElementById("stop-run-btn");
-  var toggleBrowserBtn = document.getElementById("toggle-browser-btn");
+  var sidePaneBtn = document.getElementById("pane-collapse-btn");
   var agentList = document.getElementById("agent-list");
   var newAgentButton = document.getElementById("new-agent-button");
   var chipName = document.getElementById("chip-name");
@@ -8875,7 +8868,7 @@ body {
     workspace.classList.remove("empty");
     workspace.classList.remove("has-browser");
     workspace.classList.remove("chat-collapsed");
-    toggleBrowserBtn.classList.remove("active");
+    sidePaneBtn.classList.remove("active");
     if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
     syncLiveBrowserChrome();
     if (window.innerWidth <= 960) appEl.classList.add("sidebar-collapsed");
@@ -8918,7 +8911,7 @@ body {
     sessionStorage.removeItem("openBotsSelectedBot");
     workspace.classList.remove("has-browser");
     workspace.classList.add("empty");
-    toggleBrowserBtn.classList.remove("active");
+    sidePaneBtn.classList.remove("active");
     syncLiveBrowserChrome();
     appEl.classList.add("companion-home");
     var companionChatHeader = document.getElementById("companion-chat-header");
@@ -8958,7 +8951,7 @@ body {
       browserPanelEl.classList.remove("terminal-mode");
       browserPanelEl.classList.add("artifact-mode");
       if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
-      toggleBrowserBtn.classList.add("active");
+      sidePaneBtn.classList.add("active");
     }
   });
 
@@ -9017,7 +9010,7 @@ body {
     browserPanelEl.classList.toggle("terminal-mode", isTerm);
     browserPanelEl.classList.toggle("utility-mode", isUtility);
     if (toggleTerminalBtn) toggleTerminalBtn.classList.toggle("active", isTerm && workspace.classList.contains("has-browser"));
-    toggleBrowserBtn.classList.toggle("active", !isTerm && !isUtility && workspace.classList.contains("has-browser"));
+    sidePaneBtn.classList.toggle("active", !isTerm && !isUtility && workspace.classList.contains("has-browser"));
     if (isTerm) {
       setTimeout(function() {
         var inp = document.getElementById("terminal-input");
@@ -9068,7 +9061,10 @@ body {
     browserPanelEl.classList.toggle("embedded-live", useEmbeddedView);
     var expanded = workspace.classList.contains("has-browser") && workspace.classList.contains("chat-collapsed");
     if (!expanded) appEl.classList.remove("browser-focus");
-    dockPaneHeader(workspace.classList.contains("has-browser") && !workspace.classList.contains("tasks-open"));
+    var paneOpen = workspace.classList.contains("has-browser") && !workspace.classList.contains("tasks-open");
+    sidePaneBtn.classList.toggle("active", paneOpen);
+    sidePaneBtn.setAttribute("aria-expanded", String(paneOpen));
+    dockPaneHeader(paneOpen);
     ["browser-expand-btn", "pane-expand-btn"].forEach(function(id) {
       var control = document.getElementById(id);
       if (!control) return;
@@ -9156,23 +9152,31 @@ body {
     syncLiveBrowserChrome();
   }
 
-  function toggleBrowserPanel() {
-    if (workspace.classList.contains("has-browser") && !browserPanelEl.classList.contains("terminal-mode")) {
-      localStorage.removeItem("openBotsBrowserPane");
-      closeArtifactPreview();
-      workspace.classList.remove("has-browser");
-      workspace.classList.remove("chat-collapsed");
-      document.getElementById("browser-expand-btn").classList.remove("active");
-      toggleBrowserBtn.classList.remove("active");
-      if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
-      if (!activeAgentId) workspace.classList.add("empty");
+  function newBrowserTab(url) {
+    showBrowser();
+    var target = url || "about:blank";
+    browserAddress.value = target === "about:blank" ? "" : target;
+    remoteInput({type:"new_tab", url:target});
+    if (target === "about:blank") browserAddress.focus();
+  }
+  window.__piloNewBrowserTab = newBrowserTab;
+
+  function toggleSidePane() {
+    if (workspace.classList.contains("has-browser")) {
+      document.getElementById("browser-collapse-btn").click();
+    } else if (browserPanelEl.classList.contains("terminal-mode")) {
+      showTerminal();
+    } else if (browserPanelEl.classList.contains("utility-mode") || browserPanelEl.classList.contains("artifact-mode")) {
+      closeTasksOverview();
+      workspace.classList.remove("empty");
+      workspace.classList.add("has-browser");
       syncLiveBrowserChrome();
     } else {
       showBrowser();
       // Ensure a live browser session is open and streaming
       var a = activeAgent();
       var targetUrl = browserAddress.value.trim() || (a && a.intent && a.intent.url) || "about:blank";
-      if (!browserScreen.src || currentSessionMode === "embedded") {
+      if (!usesNativeBrowser() && !browserScreen.src) {
         if (isRunning) connectBrowserFrames(true);
         else openInteractiveBrowser(targetUrl, false);
       }
@@ -9185,7 +9189,7 @@ body {
       workspace.classList.remove("has-browser");
       workspace.classList.remove("chat-collapsed");
       document.getElementById("browser-expand-btn").classList.remove("active");
-      toggleBrowserBtn.classList.remove("active");
+      sidePaneBtn.classList.remove("active");
       if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
       if (!activeAgentId) workspace.classList.add("empty");
       syncLiveBrowserChrome();
@@ -10323,7 +10327,7 @@ body {
                 : currentSessionMode === "embedded"
                   ? "In-app browser ready — sign in here without opening your personal Chrome."
                   : "Chrome is ready — sign in in its window, then continue here using the same saved session.")
-            : "Live browser connected.";
+            : "";
         }
         syncLiveBrowserChrome();
       })
@@ -11903,7 +11907,7 @@ body {
 
   function buildCommandPaletteItems() {
     var items = [
-      { label: "Toggle Browser Workspace", meta: "⌘B", run: function() { toggleBrowserBtn.click(); } },
+      { label: "Toggle Side Pane", meta: "⌘B", run: function() { sidePaneBtn.click(); } },
       { label: "Toggle Local Terminal", meta: "⌘J", run: function() { if (toggleTerminalBtn) toggleTerminalBtn.click(); } },
       { label: "Switch Browser Profile", meta: "Profiles", run: function() { document.getElementById("browser-profiles-btn").click(); } },
       { label: "Settings & Models", meta: "Settings", run: function() { document.getElementById("header-settings-btn").click(); } },
@@ -11915,7 +11919,7 @@ body {
       items.push(
         { label: popped ? "Dock Browser Back into Pilo" : "Pop Out Browser Window", meta: "Browser", run: function() { remoteInput({ type: "popout", enabled: !popped }); } },
         { label: "Open Browser DevTools", meta: "Browser", run: function() { remoteInput({ type: "devtools" }); } },
-        { label: "New Browser Tab", meta: "⌘T", run: function() { showBrowser(); remoteInput({ type: "new_tab", url: "about:blank" }); if (browserAddress) { browserAddress.value = ""; browserAddress.focus(); } } }
+        { label: "New Browser Tab", meta: "⌘T", run: function() { newBrowserTab(); } }
       );
       if (nativeBrowserState && Array.isArray(nativeBrowserState.tabs)) {
         nativeBrowserState.tabs.forEach(function(tab) {
@@ -12004,9 +12008,12 @@ body {
       e.preventDefault();
       if (cmdPaletteModal && cmdPaletteModal.open) cmdPaletteModal.close();
       else openCommandPalette();
+    } else if (key === "t" && usesNativeBrowser() && !document.querySelector("dialog[open]")) {
+      e.preventDefault();
+      newBrowserTab();
     } else if (key === "b") {
       e.preventDefault();
-      if (toggleBrowserBtn) toggleBrowserBtn.click();
+      if (sidePaneBtn) sidePaneBtn.click();
     } else if (key === "j") {
       e.preventDefault();
       if (toggleTerminalBtn) toggleTerminalBtn.click();
@@ -12021,7 +12028,7 @@ body {
     if (usesNativeBrowser() && desktopApi.browserCommand) {
       return desktopApi.browserCommand(payload).then(function(state) {
         applyNativeBrowserState(state);
-        if (!isRunning && payload.type === "navigate") status.textContent = "Page loaded.";
+        if (!isRunning && payload.type === "navigate" && status.textContent.startsWith("Navigating to ")) status.textContent = "";
       });
     }
     return Promise.resolve(browserOpenPromise).then(function() {
@@ -12045,7 +12052,7 @@ body {
         if (payload.type === "navigate" || payload.type === "switch_tab" || payload.type === "new_tab") lastBrowserSize = "";
         if (payload.type === "navigate" || !browserFrames) connectBrowserFrames(true);
         scheduleBrowserViewportResize();
-        if (!isRunning && payload.type === "navigate") status.textContent = "Page loaded.";
+        if (!isRunning && payload.type === "navigate" && status.textContent.startsWith("Navigating to ")) status.textContent = "";
       })
   }, function(err, payload) {
         if (payload.type === "resize") lastBrowserSize = "";
@@ -13484,12 +13491,12 @@ body {
       status.textContent = "Bot paused — you have control of the browser.";
     };
   }
-  document.getElementById("browser-new-tab").onclick = function() { remoteInput({ type: "new_tab", url: "about:blank" }); };
+  document.getElementById("browser-new-tab").onclick = function() { newBrowserTab(); };
   document.getElementById("browser-collapse-btn").onclick = function() {
     workspace.classList.remove("has-browser");
     setBrowserExpanded(false);
     localStorage.removeItem("openBotsBrowserPane");
-    toggleBrowserBtn.classList.remove("active");
+    sidePaneBtn.classList.remove("active");
     if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
     if (!activeAgentId) workspace.classList.add("empty");
     syncLiveBrowserChrome();
@@ -13509,7 +13516,7 @@ body {
   document.getElementById("header-schedule-btn").onclick = showTasksOverview;
   stopRunBtn.onclick = stopRun;
   document.getElementById("composer-stop-button").onclick = stopRun;
-  toggleBrowserBtn.onclick = toggleBrowserPanel;
+  sidePaneBtn.onclick = toggleSidePane;
   if (toggleTerminalBtn) toggleTerminalBtn.onclick = toggleTerminalPanel;
   var welcomeTerminalBtn = document.getElementById("welcome-terminal-btn");
   if (welcomeTerminalBtn) welcomeTerminalBtn.onclick = toggleTerminalPanel;
@@ -13891,7 +13898,7 @@ body {
         workspace.classList.remove("empty");
         workspace.classList.add("has-browser");
         var isTerm = browserPanel.classList.contains("terminal-mode");
-        toggleBrowserBtn.classList.toggle("active", !isTerm);
+        sidePaneBtn.classList.toggle("active", !isTerm);
         if (toggleTerminalBtn) toggleTerminalBtn.classList.toggle("active", isTerm);
       }
 
@@ -13909,7 +13916,7 @@ body {
           workspace.classList.remove("has-browser");
           workspace.classList.remove("chat-collapsed");
           document.getElementById("browser-expand-btn").classList.remove("active");
-          toggleBrowserBtn.classList.remove("active");
+          sidePaneBtn.classList.remove("active");
           if (toggleTerminalBtn) toggleTerminalBtn.classList.remove("active");
           if (!activeAgentId) workspace.classList.add("empty");
         } else {
@@ -13917,7 +13924,7 @@ body {
             workspace.classList.remove("empty");
             workspace.classList.add("has-browser");
             var isTermMode = browserPanel.classList.contains("terminal-mode");
-            toggleBrowserBtn.classList.toggle("active", !isTermMode);
+            sidePaneBtn.classList.toggle("active", !isTermMode);
             if (toggleTerminalBtn) toggleTerminalBtn.classList.toggle("active", isTermMode);
           }
           workspace.classList.remove("chat-collapsed");
@@ -15223,7 +15230,6 @@ body {
   var tablist = document.getElementById("pane-tablist");
   var newTabBtn = document.getElementById("pane-new-tab-btn");
   var expandBtn = document.getElementById("pane-expand-btn");
-  var collapseBtn = document.getElementById("pane-collapse-btn");
   var launcherSearchForm = document.getElementById("launcher-search-form");
   var launcherSearchInput = document.getElementById("launcher-search-input");
   var artifactsList = document.getElementById("launcher-artifacts-list");
@@ -15297,6 +15303,8 @@ body {
     });
 
     if (mode === "launcher") {
+      launcherSearchInput.value = "";
+      applyLauncherFilter();
       refreshLauncherData();
       if (launcherSearchInput) launcherSearchInput.focus();
     } else if (mode === "review") {
@@ -15874,15 +15882,13 @@ body {
       if (orig) orig.click();
     });
   }
-  if (collapseBtn) {
-    collapseBtn.addEventListener("click", function() {
-      var orig = document.getElementById("browser-collapse-btn");
-      if (orig) orig.click();
-    });
-  }
-
   document.querySelectorAll("[data-launch]").forEach(function(btn) {
     btn.addEventListener("click", function() {
+      if (btn.dataset.launch === "browser") {
+        window.__piloNewBrowserTab();
+        setSelectedTab("browser");
+        return;
+      }
       openUtilityMode(btn.getAttribute("data-launch") || "launcher");
     });
   });
@@ -15901,12 +15907,9 @@ body {
         return;
       }
       if (/^https?:\/\//i.test(value) || /^localhost(?::\d+)?/i.test(value) || /^[a-z0-9-]+\.[a-z]{2,}/i.test(value)) {
-        var targetUrl = /^https?:\/\//i.test(value) ? value : "https://" + value;
-        openUtilityMode("browser");
-        var addr = document.getElementById("browser-address");
-        var go = document.getElementById("browser-go");
-        if (addr) addr.value = targetUrl;
-        if (go) go.click();
+        var targetUrl = /^https?:\/\//i.test(value) ? value : (/^localhost\b/i.test(value) ? "http://" : "https://") + value;
+        window.__piloNewBrowserTab(targetUrl);
+        setSelectedTab("browser");
         return;
       }
       var firstVisible = document.querySelector("#launcher-actions-list .launcher-item:not([hidden])");
