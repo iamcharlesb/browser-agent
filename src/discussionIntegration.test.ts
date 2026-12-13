@@ -667,6 +667,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         await page.addInitScript(()=>{if(!localStorage.getItem("openBotsSelectedBot"))localStorage.setItem("openBotsSelectedBot","legacy-instagram");if(!localStorage.getItem("agentFireworksAgentsV2"))localStorage.setItem("agentFireworksAgentsV2",JSON.stringify([{id:"legacy-instagram",name:"Instagram Follower Growth",transcript:[{role:"user",html:"Preserve this Instagram assignment"}],assignments:[{id:"existing-assignment"}]},{id:"legacy-reddit",name:"Reddit Community Growth",transcript:[]}]));});
         const calls = modelCalls;
         await page.goto(base);
+        await page.locator('#toggle-sidebar-btn').click();
         await page.waitForSelector('#marketing-merge-announcement');
         assert.equal(await page.locator('.agent-row[data-agent-id="legacy-instagram"]').count(),0);
         assert.equal(await page.locator('.agent-row[data-agent-id="pilo-marketing"]').count(),1);
@@ -1167,6 +1168,13 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         });
         await page.addInitScript(() => localStorage.setItem("piloMarketingAnnouncementV1", "1"));
         await page.goto(base);
+        assert.equal(await page.locator('#app').evaluate(el => el.classList.contains('sidebar-collapsed')), true);
+        await page.locator('#sidebar').hover();
+        await page.waitForFunction(() => document.querySelector('#app')!.classList.contains('sidebar-hover-peek'));
+        await page.mouse.move(800, 400);
+        await page.waitForFunction(() => document.querySelector('#app')!.classList.contains('sidebar-collapsed'));
+        await page.locator('#toggle-sidebar-btn').click();
+
         await page.waitForFunction(() => {
           const image = document.querySelector<HTMLImageElement>("#brand-home-btn img");
           return image?.complete && image.naturalWidth > 0;

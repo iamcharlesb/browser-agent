@@ -13581,13 +13581,11 @@ body {
     workspace.style.setProperty("--chat-width", savedChatWidth);
   }
 
-  // Start with the Codex-style sidebar expanded on desktop; keep right Browser/Terminal panel collapsed
-  if (window.innerWidth > 960) {
-    appEl.classList.remove("sidebar-collapsed");
-    document.getElementById("toggle-sidebar-btn").classList.add("active");
-  } else {
-    appEl.classList.add("sidebar-collapsed");
-  }
+  // Keep the sidebar collapsed by default at every viewport size. Mouse hover
+  // temporarily peeks it open; clicks provide an explicit persistent toggle.
+  appEl.classList.add("sidebar-collapsed");
+  appEl.classList.remove("sidebar-hover-peek");
+  document.getElementById("toggle-sidebar-btn").classList.remove("active");
   window.addEventListener("resize", function() {
     if (window.innerWidth <= 760 && !appEl.classList.contains("sidebar-collapsed")) {
       appEl.classList.add("sidebar-collapsed");
