@@ -1,4 +1,6 @@
+import {researchDerivationHandler,parseResearchDerivation,type ResearchDerivationFiles} from './researchDerivation';
 import { agentSkills, pickAgentSkill, readAgentSkill } from "./agentSkills";
+import {instagramBatchHandler,parseInstagramBatchFiles,requestedInstagramBatchFiles,type InstagramBatchFiles} from './instagramBatch';
 import { LocalSignIn, isLoopbackRequest, LOCAL_USER, LOCAL_COOKIE, LOCAL_SESSION_SECONDS } from "./localSignIn";
 import { BROWSER_OPT_OUT, externalChromeEndpoint, IN_APP_BROWSER_REQUEST, requestedBrowserTarget } from "./browserIntent";
 import { isSameOriginRequest, requestRejection } from "./requestSecurity";
@@ -31,7 +33,7 @@ import { ensureManagedChrome, managedChromeEnabled } from "./managedChrome";
 import { BROWSER_CONTINUATION, RECHECK_REQUEST, currentBrowserRequest } from "./browserIntent";
 import { desktopBrowserAvailable, desktopBrowserRequest } from "./desktopBrowser";
 import { emptyTaskMemory, loadTaskMemory, mergeConversationTurns, parseConversationMemory, recentConversationContext, rememberEvent, rememberTurn, saveTaskMemory, taskMemoryContext } from "./taskMemory";
-import { isSearchEngineResultsUrl, isSearchEngineSiteUrl } from "./searchRouting";
+import { isSearchEngineResultsUrl, isSearchEngineSiteUrl, taskRequiresLiveSearchResults } from "./searchRouting";
 import { workspaceCode } from "./workspaceCode";
 import { projectImportConfig, projectReference, queryProjectFiles } from "./projectAttachments";
 import { loadChatAttachments, attachmentImages, storeChatAttachment } from "./chatAttachments";
@@ -392,6 +394,7 @@ interface BrowserSession {
 }
 
 interface RunRequestBody {
+  researchDerivation?:ResearchDerivationFiles;
   reasoningEffort?:ReasoningEffort;
   inheritedMarketingBots?: Array<{name:string;profileId?:string}>;
   huddleParticipantIds?: string[];
@@ -453,6 +456,7 @@ interface ScheduledTask {
   status: "scheduled" | "queued" | "running" | "completed" | "failed";
   lastResult?: string;
   lastRunAt?: string;
+  stopReason?: string;
   /** Checked in code each time the schedule fires; the model runs only when it reports a change. */
   trigger?: ScheduleTrigger;
   triggerState?: TriggerState;
@@ -461,6 +465,7 @@ interface ScheduledTask {
 }
 
 interface ScheduleGrant {
+  instagramBatch?: InstagramBatchFiles;
   /** Chrome may be opened and driven (clicks/typing) for this job. */
   browser: boolean;
   /** Outward actions (post, send, follow) are pre-approved; irreversible and financial never are. */
@@ -475,7 +480,7 @@ function parseScheduleGrant(input: unknown): ScheduleGrant | undefined {
   const record = input as Record<string, unknown>;
   const maxOutwardActions = record.maxOutwardActions == null ? 3 : Number(record.maxOutwardActions);
   if (!Number.isInteger(maxOutwardActions) || maxOutwardActions < 0 || maxOutwardActions > 50) throw new Error("grant.maxOutwardActions must be an integer from 0 to 50.");
-  return { browser: record.browser === true, outward: record.outward === true, maxOutwardActions };
+  return { browser: record.browser === true, outward: record.outward === true, maxOutwardActions, ...(record.instagramBatch?{instagramBatch:parseInstagramBatchFiles(record.instagramBatch)}:{}) };
 }
 
 /** The saved grant applies only to the schedule's own task, not to a run that borrows its id. */
@@ -758,6 +763,7 @@ function validateRunRequest(body: unknown): RunRequestBody {
         ? record.interactionMode
         : undefined,
     observeMode: record.observeMode === "text" || record.observeMode === "vision" ? record.observeMode : undefined,
+    agentEngine: record.agentEngine === "cheap" || record.agentEngine === "openai-sdk" ? record.agentEngine : undefined,
     headless,
     maxSteps,
     maxDurationSeconds,
@@ -768,6 +774,7 @@ function validateRunRequest(body: unknown): RunRequestBody {
     inheritedMarketingBots: Array.isArray(record.inheritedMarketingBots) ? record.inheritedMarketingBots.filter((bot): bot is {name:string;profileId?:string} => Boolean(bot && typeof bot === "object" && typeof bot.name === "string" && bot.name.length <= 120 && marketingBot.isLegacy(bot))).slice(0,50).map(bot=>({name:bot.name,profileId:typeof bot.profileId==="string"?bot.profileId:undefined})) : undefined,
     botInstructions: typeof record.botInstructions === "string" ? record.botInstructions : undefined,
     expertise: typeof record.expertise === "string" ? record.expertise.slice(0, 500) : undefined,
+    researchDerivation: record.researchDerivation===undefined?undefined:parseResearchDerivation(record.researchDerivation),
     eventName: typeof record.eventName === "string" && /^[a-z][a-z0-9]*(?:\.[a-z0-9_-]+){1,5}$/.test(record.eventName) ? record.eventName.slice(0, 100) : undefined,
     initialUrl: typeof record.initialUrl === "string" ? record.initialUrl.trim().slice(0, 1000) : undefined,
     ...parseConversationMemory(record),
@@ -847,6 +854,7 @@ async function persistAndArmSchedule(schedule: ScheduledTask): Promise<void> {
 function armSchedule(schedule: ScheduledTask): void {
   const existing = scheduleTimers.get(schedule.id);
   if (existing) clearTimeout(existing);
+  if(schedule.stopReason||['completed','failed'].includes(schedule.status))return;
   const delay = Math.max(0, new Date(schedule.nextRunAt).getTime() - Date.now());
   const timer = setTimeout(() => void executeSchedule(schedule.id), Math.min(delay, 2_147_000_000));
   scheduleTimers.set(schedule.id, timer);
@@ -855,6 +863,7 @@ function armSchedule(schedule: ScheduledTask): void {
 async function executeSchedule(id: string): Promise<void> {
   const schedule = schedules.find((item) => item.id === id);
   if (!schedule) return;
+  if(schedule.stopReason||['completed','failed'].includes(schedule.status))return;
   if (schedule.status === "running") return;
   if ((schedule.browserProfileId || "default") !== browserProfiles.active().id) {
     schedule.status = "queued"; schedule.lastResult = "Waiting for the browser profile selected when this schedule was created.";
@@ -912,7 +921,7 @@ async function executeSchedule(id: string): Promise<void> {
     skillId: schedule.skillId,
     expertise: schedule.expertise,
     headless: true,
-    maxSteps: envInteger("BROWSER_AGENT_SCHEDULE_MAX_STEPS", 40, 1, 500),
+    maxSteps: grant?.instagramBatch ? envInteger("BROWSER_AGENT_INSTAGRAM_SCHEDULE_MAX_STEPS",120,1,500) : envInteger("BROWSER_AGENT_SCHEDULE_MAX_STEPS", 40, 1, 500),
     maxDurationSeconds: envInteger("BROWSER_AGENT_SCHEDULE_MAX_SECONDS", 1800, 60, 14_400),
     model: schedule.model||defaultModel(),
     reasoningEffort:schedule.reasoningEffort,
@@ -928,6 +937,7 @@ async function executeSchedule(id: string): Promise<void> {
 
 /** Moves a finished or skipped schedule to its next occurrence, or closes a one-time job. */
 function advanceSchedule(schedule: ScheduledTask, success: boolean): void {
+  if(schedule.stopReason){schedule.status=schedule.stopReason==='Lead list exhausted.'?'completed':'failed';return;}
   if (schedule.recurrenceType === "daily" && schedule.localTime && schedule.timeZone) {
     schedule.status = "scheduled";
     schedule.nextRunAt = nextDailyOccurrence(schedule.timeZone, schedule.localTime).toISOString();
@@ -1399,6 +1409,8 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       const existingUrl = externalController?.currentUrl() ?? (!isTextOnly && activeSession ? activeSession.controller.currentUrl() : "about:blank");
       const priorBrowserScope = getBotSessionMemory(botKey);
       const scheduleGrant = scheduleGrantFor(body);
+      const batchFiles=scheduleGrant?.instagramBatch || (!body.scheduleId&&!body.workflowId&&!options.specialist&&!options.finalSynthesis
+        ? requestedInstagramBatchFiles(currentBrowserRequest(body.task)) : undefined);
       const explicitBrowserRequest = Boolean(target) || browserWorkRequested(body.task, existingUrl, body.interactionMode, priorBrowserScope.browserRequested === true, priorBrowserScope.browserOffered === true, body.conversationTurns);
       const browserOptOut = BROWSER_OPT_OUT.test(currentBrowserRequest(body.task));
       // Separate tool availability from eager browser startup:
@@ -1406,12 +1418,11 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       // - Interactive runs in act/turbo/browse keep browser tools available on demand (unless opted out),
       //   so typos ("engate with 3 handles") or implicit follow-ups never hit a dead end, while Chrome
       //   still starts lazily only when needsBrowserImmediately is true or the model calls a browser tool.
-      const browserAllowed = !isTextOnly && (body.scheduleId
-        ? scheduleGrant?.browser === true
-        : !options.specialist && !options.finalSynthesis && !browserOptOut);
+      const browserAllowed = body.interactionMode!=="chat" && !options.specialist && !options.finalSynthesis && !browserOptOut &&
+        (!body.scheduleId || scheduleGrant?.browser === true);
       if (!internalContinuation) { priorBrowserScope.browserRequested = explicitBrowserRequest || Boolean(activeSession && existingUrl !== "about:blank"); priorBrowserScope.browserOffered = false; }
       const recheck = RECHECK_REQUEST.test(currentBrowserRequest(body.task));
-      const needsBrowserImmediately = browserAllowed && explicitBrowserRequest && (recheck || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
+      const needsBrowserImmediately = browserAllowed && Boolean(slot.browser) && explicitBrowserRequest && (recheck || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
       let initialBrowserError: string | undefined;
 
       if (!externalController && !activeSession && needsBrowserImmediately) {
@@ -1444,7 +1455,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
 
       // Create a standby controller if starting text-only; if the LLM decides to call a browser tool,
       // AgentOrchestrator will start it on demand.
-      const controller = externalController ?? (!isTextOnly && activeSession
+      let controller = externalController ?? (!isTextOnly && activeSession
         ? activeSession.controller
         : new BrowserController(
             browserSessionConfig(activeSessionMode, { headless: run.headless, unattended: Boolean(body.scheduleId) })
@@ -1581,7 +1592,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       const liveBrowserUrl = controller.isStarted ? controller.currentUrl() : botMem.lastUrl;
       const sessionContinuityLines: string[] = [];
       if (liveBrowserUrl && liveBrowserUrl !== "about:blank") {
-        if (isSearchEngineResultsUrl(liveBrowserUrl) || isSearchEngineSiteUrl(liveBrowserUrl)) {
+        if (!taskRequiresLiveSearchResults(body.task) && (isSearchEngineResultsUrl(liveBrowserUrl) || isSearchEngineSiteUrl(liveBrowserUrl))) {
           sessionContinuityLines.push(
             `STALE SEARCH TAB (ignore for product discovery): The browser is on ${liveBrowserUrl}. ` +
               "Do not scrape or continue this Google/Bing/DuckDuckGo session — call web_search instead. " +
@@ -1649,7 +1660,21 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         .join("\n\n");
 
       const approvedPlaybook = await playbookStore.approved(botIdFromName(body.botName || botKey));
+      const derivation = body.researchDerivation && !body.scheduleId && !options.specialist && !options.finalSynthesis ? await researchDerivationHandler(WORKSPACE_ROOT,body.researchDerivation) : undefined;
       const orchestrator = new AgentOrchestrator({
+        onResearchDerivation: derivation,
+        onRequestBrowser: browserAllowed ? async()=>{
+          if(run.cancelled||run.abortController.signal.aborted)throw new Error('Run stopped before browser acquisition.');
+          runSlots.acquireBrowser(run.id);
+          run.browser=true;currentRun=run;
+          if(!externalController&&activeSession) {
+            controller=activeSession.controller;
+            activeSession.kind='conversation';activeSession.botKey=botKey;
+          }
+          priorBrowserScope.browserRequested=true;
+          if(!controller.isStarted)await controller.start();
+          return controller;
+        } : undefined,
         task: body.task,
         approvedPlaybook: formatApprovedPlaybook(approvedPlaybook) || undefined,
         botName: body.botName,
@@ -1665,6 +1690,11 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         initialBrowserStateRequired: needsBrowserImmediately,
         browserHistory: needsBrowserImmediately && !body.scheduleId && !internalContinuation ? body.conversationTurns || [] : undefined,
         skillId: resolvedSkillId,
+        onInstagramBatch: batchFiles && (!body.scheduleId || scheduleGrant?.browser&&scheduleGrant.outward)
+          ? instagramBatchHandler(WORKSPACE_ROOT,batchFiles,run.id,async reason=>{
+            const schedule=schedules.find(item=>item.id===body.scheduleId);
+            if(schedule){schedule.stopReason=redactSecrets(reason);schedule.lastResult=schedule.stopReason;schedule.status=reason==='Lead list exhausted.'?'completed':'failed';await saveSchedules();}
+          },Boolean(body.scheduleId)) : undefined,
         onWorkflowPlan: async input => {
           try {
             if (body.scheduleId || options.specialist || body.workflowId) return { ok: false, message: "Workflow planning is unavailable in unattended, specialist or workflow runs." };
@@ -1812,7 +1842,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
             );
           }
           // If the standby controller was started mid-run by a tool call, promote it to activeSession
-          if (!externalController && !isTextOnly && !activeSession && controller.isStarted) {
+          if (!externalController && runSlots.browserRunId===run.id && !activeSession && controller.isStarted) {
             const viewport = controller.viewportSize;
             const promoted: BrowserSession = {
               kind: "conversation",
@@ -1886,6 +1916,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
           if (body.scheduleId && event.type === "terminal") {
             const schedule = schedules.find((item) => item.id === body.scheduleId);
             if (schedule) {
+              if(schedule.grant?.instagramBatch&&event.terminationReason==='access_denied')schedule.stopReason='Browser access restricted; operator review required.';
               schedule.lastResult = redactSecrets(String(event.summary ?? ""));
               advanceSchedule(schedule, Boolean(event.success));
               void saveSchedules();
@@ -1893,7 +1924,11 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
           }
         },
         onHumanVerification: (state) => {
-          if (body.scheduleId) return; // Don't block unattended scheduled runs
+          if (body.scheduleId) {
+            const schedule=schedules.find(item=>item.id===body.scheduleId);
+            if(schedule){schedule.stopReason='Human verification requires the operator.';schedule.status='failed';void saveSchedules();}
+            return;
+          }
           return onHumanVerification(run, state);
         },
         // Scheduled/unattended runs never get run_terminal_command or workspace_file write/append

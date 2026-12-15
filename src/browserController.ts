@@ -2,6 +2,7 @@
 
 import type { ViewInspection } from "./findingEvidence";
 import { isCssSelector } from "./actionEffect";
+import {envInteger} from "./runtimeConfig";
 import { browserViewportSize } from "./apiContract";
 import { ensureManagedChrome, managedChromeEnabled } from "./managedChrome";
 import { desktopBrowserAvailable, desktopBrowserRequest } from "./desktopBrowser";
@@ -69,7 +70,8 @@ const INTERACTIVE_SELECTOR =
 
 /** Executed inside the page via page.evaluate — must be a real function, not a string, so
  * Playwright's Node binding actually invokes it with the given argument. */
-function extractInteractiveElements(selector: string): RawElement[] {
+export function extractInteractiveElements(selector: string): RawElement[] {
+  const snapshotToken = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join("-");
   const nodes = Array.from(document.querySelectorAll(selector));
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -154,18 +156,22 @@ function extractInteractiveElements(selector: string): RawElement[] {
       const svgTitle = el.querySelector("svg title, svg[aria-label]");
       if (svgTitle) label = svgTitle.getAttribute("aria-label") || svgTitle.textContent || "";
     }
-    const href = el.getAttribute("href") || "";
     label = label.trim().replace(/\s+/g, " ").slice(0, 110);
-    if (href && !href.startsWith("javascript:") && href !== "#" && label.length < 60) {
-      const shortHref = href.length > 45 ? href.slice(0, 42) + "..." : href;
-      label = label ? `${label} -> ${shortHref}` : shortHref;
-    }
+    const anchor=el.closest('a[href]');
+    let href: string|undefined;
+    try { if(anchor)href=new URL(anchor.getAttribute('href')!,document.baseURI).href; } catch { /* malformed links are not destinations */ }
+    const disabled=el.matches(':disabled')||Boolean(el.closest('[aria-disabled="true"]'));
+    const targetId = `${snapshotToken}-${domIndex}`;
+    el.setAttribute("data-pilo-target", targetId);
     results.push({
+      targetId,
       tag: tagLower,
       domIndex,
       elementType: editable ? "contenteditable" : el.getAttribute("type") || "",
       role: el.getAttribute("role") || "",
       text: label,
+      href,
+      disabled,
       x: cx,
       y: cy,
       width: Math.round(rect.width),
@@ -603,6 +609,9 @@ async function pickEmbeddedLivePage(
 }
 
 export interface InteractiveElement {
+  href?: string;
+  disabled?: boolean;
+  targetId?: string;
   domIndex?: number;
   markId: number;
   tag: string;
@@ -637,6 +646,9 @@ export interface BrowserTabInfo {
 }
 
 interface RawElement {
+  href?: string;
+  disabled?: boolean;
+  targetId?: string;
   domIndex?: number;
   tag?: string;
   elementType?: string;
@@ -648,9 +660,9 @@ interface RawElement {
   height?: number;
 }
 
-function computeStateHash(url: string, title: string, interactiveCount: number, textSnippet: string): string {
+function computeStateHash(url: string, title: string, interactiveCount: number, textSnippet: string, controls: InteractiveElement[] = []): string {
   return createHash("sha256")
-    .update(`${url}|${title}|${interactiveCount}|${textSnippet.slice(0, 400)}`, "utf8")
+    .update(`${url}|${title}|${interactiveCount}|${textSnippet.slice(0, 400)}|${JSON.stringify(controls.map(({tag,role,text,href,disabled})=>({tag,role,text,href,disabled})))}`, "utf8")
     .digest("hex")
     .slice(0, 16);
 }
@@ -665,6 +677,19 @@ export function normalizeBrowserKey(key: string): string {
     cmd: "Meta", command: "Meta", meta: "Meta", shift: "Shift", alt: "Alt", option: "Alt"
   };
   return key.trim().split("+").map(part => aliases[part.toLowerCase()] || part).join("+");
+}
+
+// Observe requests before an action, rather than reusing a load-state event that
+// may already have fired for the previous screen.
+const pageNetworkActivity=new WeakMap<Page,{pending:Set<unknown>;lastActivity:number}>();
+function observePageNetwork(page:Page):Page {
+  if(!pageNetworkActivity.has(page)) {
+    const state={pending:new Set<unknown>(),lastActivity:Date.now()};pageNetworkActivity.set(page,state);
+    page.on('request',request=>{state.pending.add(request);state.lastActivity=Date.now();});
+    const finished=(request:unknown)=>{state.pending.delete(request);state.lastActivity=Date.now();};
+    page.on('requestfinished',finished);page.on('requestfailed',finished);
+  }
+  return page;
 }
 
 export class BrowserController {
@@ -1220,11 +1245,11 @@ export class BrowserController {
   private async ensureActivePage(): Promise<Page> {
     await this.syncEmbeddedPage();
     if (this.page && !this.page.isClosed()) {
-      return this.page;
+      return observePageNetwork(this.page);
     }
     if (!this.context) {
       await this.start();
-      return this.requirePage();
+      return observePageNetwork(this.requirePage());
     }
     if (this.config.embeddedMode) {
       throw new BrowserActionError("The in-app browser tab is closed. Open a tab in the desktop app and retry.");
@@ -1236,7 +1261,7 @@ export class BrowserController {
       if (this.screencastCallback) {
         await this.startScreencast(this.screencastCallback).catch(() => undefined);
       }
-      return this.page;
+      return observePageNetwork(this.page);
     }
     try {
       if (this.config.cdpEndpoint && !this.config.embeddedMode) {
@@ -1249,7 +1274,7 @@ export class BrowserController {
       if (this.screencastCallback) {
         await this.startScreencast(this.screencastCallback).catch(() => undefined);
       }
-      return fresh;
+      return observePageNetwork(fresh);
     } catch {
       // Context or attached Chrome window was closed mid-session; reconnect cleanly.
       const savedCallback = this.screencastCallback;
@@ -1258,7 +1283,7 @@ export class BrowserController {
       if (savedCallback) {
         await this.startScreencast(savedCallback).catch(() => undefined);
       }
-      return this.requirePage();
+      return observePageNetwork(this.requirePage());
     }
   }
 
@@ -1292,18 +1317,25 @@ export class BrowserController {
   }
 
   private async gotoOnPage(page: Page, resolvedUrl: string): Promise<void> {
+    observePageNetwork(page);
     await page.goto(resolvedUrl, { waitUntil: "domcontentloaded", timeout: this.config.navigationTimeoutMs });
   }
 
   async waitForIdle(timeoutMs?: number, minSettleMs = 0): Promise<void> {
-    const page = await this.ensureActivePage();
+    const page=observePageNetwork(await this.ensureActivePage());
+    const maxWait=timeoutMs??envInteger("BROWSER_AGENT_PAGE_READY_MAX_MS",5000,250,15000);
+    const quietWindow=envInteger("BROWSER_AGENT_PAGE_READY_QUIET_MS",500,50,2000);
+    const started=Date.now();
     try {
-      await page.waitForLoadState("domcontentloaded", { timeout: timeoutMs ?? this.config.idleTimeoutMs });
+      await page.waitForLoadState("domcontentloaded",{timeout:maxWait});
+      const activity=pageNetworkActivity.get(page)!;
+      while(Date.now()-started<maxWait) {
+        const now=Date.now();
+        if(activity.pending.size===0 && now-Math.max(started,activity.lastActivity)>=Math.max(quietWindow,minSettleMs))return;
+        await page.waitForTimeout(Math.min(50,Math.max(1,maxWait-(now-started))));
+      }
     } catch {
-      // best-effort
-    }
-    if (minSettleMs > 0) {
-      await page.waitForTimeout(minSettleMs).catch(() => undefined);
+      // Readiness is bounded best-effort; a timeout is neither denial nor success.
     }
   }
 
@@ -1380,6 +1412,14 @@ export class BrowserController {
     if (!el) {
       throw new BrowserActionError(`Mark #${markId} not found in current viewport elements. Check the latest element list.`);
     }
+    if (el.targetId) {
+      const page = await this.ensureActivePage();
+      const target = page.locator(`[data-pilo-target="${el.targetId}"]`);
+      if (await target.count() !== 1) throw new BrowserActionError(`Mark #${markId} is stale. Refresh the observation before acting.`);
+      await target.click({ timeout: this.config.actionTimeoutMs });
+      await this.waitForIdle(undefined, 160);
+      return el;
+    }
     if (el.domIndex !== undefined) {
       try {
         const page = await this.ensureActivePage();
@@ -1404,7 +1444,7 @@ export class BrowserController {
       throw new BrowserActionError(`Upload mark #${markId} is unavailable. Refresh the observation.`);
     }
     const target = marked
-      ? page.locator(INTERACTIVE_SELECTOR).nth(marked.domIndex!)
+      ? marked.targetId ? page.locator(`[data-pilo-target="${marked.targetId}"]`) : page.locator(INTERACTIVE_SELECTOR).nth(marked.domIndex!)
       : page.locator(selector?.trim() || 'input[type="file"]');
     const count = await target.count();
     if (count !== 1) {
@@ -1431,7 +1471,8 @@ export class BrowserController {
     }
     if (el.domIndex !== undefined && el.tag === "select") {
       const page = await this.ensureActivePage();
-      const field = page.locator(INTERACTIVE_SELECTOR).nth(el.domIndex);
+      const field = el.targetId ? page.locator(`[data-pilo-target="${el.targetId}"]`) : page.locator(INTERACTIVE_SELECTOR).nth(el.domIndex);
+      if (await field.count() !== 1) throw new BrowserActionError(`Mark #${markId} is stale. Refresh the observation before acting.`);
       await field.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
       const selectedLabel = await field.evaluate((node, query) => {
         const select = node as HTMLSelectElement;
@@ -1454,7 +1495,8 @@ export class BrowserController {
     }
     if (el.domIndex !== undefined && (el.elementType === "contenteditable" || el.tag === "input" || el.tag === "textarea")) {
       const page = await this.ensureActivePage();
-      const field = page.locator(INTERACTIVE_SELECTOR).nth(el.domIndex);
+      const field = el.targetId ? page.locator(`[data-pilo-target="${el.targetId}"]`) : page.locator(INTERACTIVE_SELECTOR).nth(el.domIndex);
+      if (await field.count() !== 1) throw new BrowserActionError(`Mark #${markId} is stale. Refresh the observation before acting.`);
       await field.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
       if (el.elementType === "contenteditable" && text.includes("\n")) {
         // Fill the first paragraph to establish a caret in the exact editable block.
@@ -1563,7 +1605,13 @@ export class BrowserController {
       const rows=Array.from(root.querySelectorAll('table tr, [role="table"] [role="row"], [role="grid"] [role="row"]')).filter(el=>visible(el)&&!!el.querySelector('td,[role="cell"],[role="gridcell"]'));
       const contexts=Array.from(root.querySelectorAll('select, [role="combobox"], [aria-selected="true"], [aria-expanded="true"], [role="tab"][aria-selected="true"]')).filter(visible).slice(0,8).map(el=>`${el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.tagName}: ${(el as HTMLInputElement).value||textOf(el)}`.slice(0,180));
       const text=textOf(root);
-      return {scopeFound:true,optionCount:options.length,rowCount:rows.length,examples:[...options,...rows].slice(0,12).map(el=>textOf(el).slice(0,200)),contexts,
+      const controls=Array.from(root.querySelectorAll('a[href],button,[role="button"],input,select')).filter(visible).slice(0,40).map(el=>{
+        const label=el.getAttribute('aria-label')||textOf(el)||el.querySelector('img')?.getAttribute('alt')||el.getAttribute('title')||'';
+        const href=el.tagName==='A'?(el as HTMLAnchorElement).href:'';
+        const disabled=el.matches(':disabled')||Boolean(el.closest('[aria-disabled="true"]'));
+        return `${el.getAttribute('role')||el.tagName.toLowerCase()}: ${label.slice(0,160)}${href?' -> '+href.slice(0,300):''} [disabled=${disabled}]`;
+      });
+      return {scopeFound:true,optionCount:options.length,rowCount:rows.length,examples:[...options,...rows].slice(0,12).map(el=>textOf(el).slice(0,200)),contexts,controls,
         emptyIndicator:/\b(?:no (?:matching )?(?:results|data|records|items|entries)|0 results|nothing (?:found|to display))\b/i.exec(text)?.[0]||'',
         accessDeniedIndicator:/\b(?:access denied|permission denied|you (?:do not|don't) have (?:access|permission)|403 forbidden)\b/i.exec(text)?.[0]||'',text:text.slice(0,4000)};
     },selector?.trim()||'');
@@ -1573,15 +1621,24 @@ export class BrowserController {
     return this.viewInspection;
   }
 
-  async extractPageData(selector?: string, mode: "text" | "links" | "tables" | "headings" | "html" = "text"): Promise<string> {
+  async extractPageData(selector?: string, mode: "text" | "links" | "tables" | "headings" | "html" | "profiles" = "text", offset = 0): Promise<string> {
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new BrowserActionError("Extraction offset must be a non-negative integer.");
+    const maxChars=envInteger("BROWSER_AGENT_EXTRACTION_CHARS",3500,256,24000);
     const page = await this.ensureActivePage();
     try {
       return await page.evaluate(
-        ({ sel, extractMode }) => {
-          const root = sel ? document.querySelector(sel) : document.body;
-          if (!root) return `No element found matching selector: ${sel}`;
+        ({ sel, extractMode, offset, maxChars }) => {
+          const roots = sel ? Array.from(document.querySelectorAll(sel)) : [document.body];
+          if (!roots.length) return `No element found matching selector: ${sel}`;
+          const matching = (selector:string) => Array.from(new Set(roots.flatMap(root=>[
+            ...(root.matches(selector)?[root]:[]), ...Array.from(root.querySelectorAll(selector))
+          ])));
           if (extractMode === "links") {
-            const anchors = Array.from(root.querySelectorAll("a[href]")).slice(0, 50);
+            // A selector can name the anchors themselves or their title headings.
+            // querySelector on the first match silently lost all the other results.
+            const anchors = Array.from(new Set(roots.flatMap(root=>[
+              ...(root.closest('a[href]')?[root.closest('a[href]')!]:[]), ...Array.from(root.querySelectorAll('a[href]'))
+            ]))).slice(0, 50);
             return anchors
               .map((a, i) => {
                 const text = (a.textContent || a.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 70);
@@ -1590,14 +1647,29 @@ export class BrowserController {
               })
               .join("\n");
           }
+          if (extractMode === "profiles") {
+            const seen=new Set<string>();
+            const profiles=matching('a[href]').flatMap(anchor=>{
+              try {
+                const url=new URL((anchor as HTMLAnchorElement).href);
+                if(!/^https?:$/.test(url.protocol)||url.username||url.password)return [];
+                const host=url.hostname.replace(/^www\./,'');
+                const name=host==='reddit.com'?url.pathname.match(/^\/user\/([a-z0-9_-]{3,20})\/?$/i)?.[1]:host==='instagram.com'?url.pathname.match(/^\/([a-z0-9_.]{1,30})\/?$/i)?.[1]:undefined;
+                if(!name||['p','reel','reels','explore','accounts','stories','direct'].includes(name.toLowerCase()))return [];
+                const identity=host+':'+name.toLowerCase();if(seen.has(identity))return [];seen.add(identity);
+                return [{site:host,handle:(host==='reddit.com'?'u/':'@')+name,url:url.origin+url.pathname,label:(anchor.textContent||'').trim().slice(0,100)}];
+              }catch{return [];}
+            }).slice(0,50);
+            return JSON.stringify({sourcePage:location.href,profiles,note:'Canonical link identities only; not independently verified need, location or purchase intent.'});
+          }
           if (extractMode === "headings") {
-            const headings = Array.from(root.querySelectorAll("h1, h2, h3, h4")).slice(0, 45);
+            const headings = matching("h1, h2, h3, h4").slice(0, 45);
             return headings
               .map((h) => `${h.tagName}: ${(h.textContent || "").trim().replace(/\s+/g, " ")}`)
               .join("\n");
           }
           if (extractMode === "tables") {
-            const tables = Array.from(root.querySelectorAll('table, [role="table"], [role="grid"]')).slice(0, 4);
+            const tables = matching('table, [role="table"], [role="grid"]').slice(0, 4);
             if (!tables.length) return "No native table or ARIA table/grid found in this scope. This does not establish that the site has no data.";
             return tables
               .map((t, idx) => {
@@ -1614,11 +1686,15 @@ export class BrowserController {
               .join("\n\n");
           }
           if (extractMode === "html") {
-            return root.innerHTML.slice(0, 3500);
+            const raw=roots.map(root=>root.outerHTML).join('\n');
+            const end=Math.min(raw.length,offset+maxChars);
+            return raw.slice(offset,end)+(end<raw.length?`\n[TRUNCATED: characters ${offset}-${end} of ${raw.length}; next offset=${end}. Use a narrower selector, text/links/headings mode, or this next offset. Repeating the same call returns the same excerpt.]`:'');
           }
-          return ((root as HTMLElement).innerText || root.textContent || "").trim().replace(/\n{3,}/g, "\n\n").slice(0, 3500);
+          const raw=roots.map(root=>((root as HTMLElement).innerText || root.textContent || "").trim()).join('\n').replace(/\n{3,}/g, "\n\n");
+          const end=Math.min(raw.length,offset+maxChars);
+          return raw.slice(offset,end)+(end<raw.length?`\n[TRUNCATED: characters ${offset}-${end} of ${raw.length}; next offset=${end}. Continue with this offset or narrow the selector; this excerpt does not establish absence.]`:'');
         },
-        { sel: selector?.trim() || "", extractMode: mode }
+        { sel: selector?.trim() || "", extractMode: mode, offset, maxChars }
       );
     } catch (err) {
       throw new BrowserActionError(`Failed to extract page data: ${(err as Error).message}`);
@@ -1769,11 +1845,14 @@ export class BrowserController {
     const limited = Array.isArray(rawElements) ? rawElements.slice(0, this.config.maxElements) : [];
     const elements: InteractiveElement[] = limited.map((item, index) => ({
       markId: index + 1,
+      targetId: item.targetId,
       domIndex: item.domIndex,
       tag: String(item.tag ?? ""),
       role: String(item.role ?? ""),
       elementType: String(item.elementType ?? ""),
       text: String(item.text ?? ""),
+      ...(typeof item.href==='string'?{href:item.href}:{}),
+      ...(typeof item.disabled==='boolean'?{disabled:item.disabled}:{}),
       x: Math.trunc(Number(item.x ?? 0)),
       y: Math.trunc(Number(item.y ?? 0)),
       width: Math.trunc(Number(item.width ?? 0)),
@@ -1787,7 +1866,7 @@ export class BrowserController {
       screenshotB64,
       elements,
       pageText,
-      stateHash: computeStateHash(url, title, elements.length, pageText),
+      stateHash: computeStateHash(url, title, elements.length, pageText, elements),
       requiresHumanVerification,
       accessDenied,
       signInRejected,

@@ -56,6 +56,8 @@ const READ_ONLY_TOOLS = new Set([
   "wait",
   "go_back",
   "web_search",
+  "research_batch",
+  "validate_research_artifact",
   "fetch_url",
   "calculate",
   "understand_youtube_video",

@@ -1,10 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  normalizeJsonCompletion,
   formatInstructionFor,
   inferResponseFormat,
   inferResponseFormatForFinish
 } from "./responseFormat";
+
+test('JSON normalization removes only a sole enclosing fence without changing values',()=>{
+ assert.equal(normalizeJsonCompletion('```json\n{"value":17,"text":"unchanged"}\n```'),'{"value":17,"text":"unchanged"}');
+ assert.equal(normalizeJsonCompletion('Unsupported claim.\n```json\n{"value":17}\n```'),undefined);
+ assert.equal(normalizeJsonCompletion('```json\n{"value":17}\n```\nMore claims.'),undefined);
+ assert.equal(normalizeJsonCompletion('```json\n{"invalid":}\n```'),undefined);
+});
+
+test("explicit machine-readable formats override stylistic heuristics and introductory prose",()=>{
+ assert.equal(inferResponseFormat('Compare the options. Return only JSON with status and sources.'),'json');
+ assert.equal(inferResponseFormat('Inspect this page and return only CSV with the columns name,url.'),'csv');
+ assert.equal(inferResponseFormat('Explain how to return JSON from a web server.'),'steps');
+ assert.equal(inferResponseFormat('Return JSON and then explain it.'),'default');
+ assert.match(formatInstructionFor('json'),/No opening paragraph/);
+});
 
 test("response format inference from task", () => {
   assert.equal(

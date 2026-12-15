@@ -49,3 +49,37 @@ test("in-app browser requests route to embedded mode and typos do not opt out of
   assert.equal(BROWSER_OPT_OUT.test("can you engate with 3 handles now"), false);
   assert.equal(BROWSER_OPT_OUT.test("Do not use the browser for this"), true);
 });
+
+test('a detailed batch continuation retains established browser scope without enabling unrelated text work',async()=>{
+  const {browserWorkRequested}=await import('./promptLoop');
+  const task='Resume the existing batch until 10 eligible follows are confirmed today. Reuse the log and inspect later rows.';
+  assert.equal(browserWorkRequested(task,'about:blank','act',true),true);
+  assert.equal(browserWorkRequested(task,'about:blank','act'),false);
+  assert.equal(browserWorkRequested(task,'about:blank','chat',true),false);
+  assert.equal(browserWorkRequested('Continue writing the remaining account documentation.','about:blank','act',false),false);
+  assert.equal(browserWorkRequested(task+' Do not use the browser.','about:blank','act',true),false);
+});
+
+test('a quantitative follow continuation attaches the browser instead of running discovery first',async()=>{
+  const {requiresInitialBrowserState}=await import('./promptLoop');
+  const {taskPrefersWebSearchFirst}=await import('./searchRouting');
+  const request='Resume the existing Instagram batch until 10 eligible follows are confirmed today. Use @magicsite.ai in the existing Pilo browser. Read the source CSV and save outcomes.';
+  assert.equal(requiresInitialBrowserState(request,'about:blank','act'),true);
+  assert.equal(taskPrefersWebSearchFirst(request),false);
+  assert.equal(requiresInitialBrowserState(request,'about:blank','chat'),false);
+  assert.equal(requiresInitialBrowserState(request+' Do not use the browser.','about:blank','act'),false);
+});
+
+test('social-profile audit prose does not invent browser-cookie profile names',()=>{
+  for(const text of ['Use Unknown if no readable profile is available. Open Instagram in the existing browser.', 'Use the browser to read the exact username from the actual profile URL.', 'Use the browser and verify each main profile header.', 'Audit the live browser. Use the target profile evidence.', 'Use the customer profile to check the account in the browser.', 'Use the destination profile and inspect it in the browser.']) {
+    assert.equal(requestedBrowserTarget(text),undefined,text);
+  }
+  assert.deepEqual(requestedBrowserTarget('Use the Default browser profile'),{external:false,profile:'Default'});
+  assert.deepEqual(requestedBrowserTarget('Use the "Catherine Work" browser profile'),{external:false,profile:'Catherine Work'});
+});
+
+test('an explicit browser instruction survives a detailed unfinished research continuation',async()=>{
+  const {browserWorkRequested}=await import('./promptLoop');
+  assert.equal(browserWorkRequested('Continue your unfinished Reddit research. Find 15 accounts. Use the browser and inspect the exact canonical profile URLs.','about:blank','browse'),true);
+  assert.equal(browserWorkRequested('Continue the unfinished account documentation.','about:blank','browse'),false);
+});

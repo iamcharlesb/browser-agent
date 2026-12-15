@@ -1,4 +1,14 @@
 /** Prefer API web_search over driving a browser search engine. */
+import {requestedFollowTarget} from './researchProgress';
+
+/** A measured SERP position needs the live ordered results, rather than search summaries. */
+export function taskRequiresLiveSearchResults(task: string): boolean {
+  const request=(task.replace(/^[\s\S]*User request:\s*/i, "").trim()||task.trim()).slice(0,2000);
+  if(/^(?:how (?:do|can|to)|explain|what is|why)\b/i.test(request)&&!(/\bfor me\b/i.test(request)))return false;
+  return /\b(?:check|find|measure|determine|verify|see|show|tell me|what|where|track)\b/i.test(request)
+    && /\b(?:google|bing|search results?|serps?|keywords?)\b/i.test(request)
+    && /\b(?:rank(?:s|ing)?|positions?|which page|page number)\b/i.test(request);
+}
 
 export function isBareSearchQuery(target: string): boolean {
   const value = target.trim();
@@ -51,6 +61,7 @@ export function isLikelyProductPageUrl(target: string): boolean {
 
 /** Public product/research asks should shortlist with web_search before Chrome. */
 export function taskPrefersWebSearchFirst(task: string): boolean {
+  if(taskRequiresLiveSearchResults(task)||requestedFollowTarget(task))return false;
   const request = (task.replace(/^[\s\S]*User request:\s*/i, "").trim() || task.trim()).slice(0, 1200);
   if (!request) return false;
   if (/\b(?:search console|gsc|ga4|google analytics|tag manager|ads manager|sign in|log in|my account|signed in|dashboard)\b/i.test(request)) {
@@ -69,15 +80,12 @@ export function taskPrefersWebSearchFirst(task: string): boolean {
 export function shouldBlockBrowserNavigation(task: string, navigateUrl: string): string | null {
   const url = navigateUrl.trim();
   if (!url) return null;
+  if(!isBareSearchQuery(url)&&taskRequiresLiveSearchResults(task)&&(isSearchEngineResultsUrl(url)||isSearchEngineSiteUrl(url)))return null;
   if (isBareSearchQuery(url) || isSearchEngineResultsUrl(url) || isSearchEngineSiteUrl(url)) {
     return browserSearchBlockedMessage(searchQueryFromNavigateTarget(url) || url);
   }
-  if (taskPrefersWebSearchFirst(task) && !isLikelyProductPageUrl(url)) {
-    return (
-      `${browserSearchBlockedMessage(searchQueryFromNavigateTarget(task) || task.slice(0, 160))} ` +
-      "Use fetch_url on a specific product URL when you must confirm size, stock, price, or shipping."
-    );
-  }
+  // Search-first is a discovery preference, not a permission boundary. Concrete
+  // source/account/dashboard URLs remain available for authorized live inspection.
   return null;
 }
 

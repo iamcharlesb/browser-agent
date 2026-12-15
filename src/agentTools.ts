@@ -18,7 +18,9 @@ import { redactSecrets } from "./security";
 import { workspaceCode, guardedCodePatch, isPrivateWorkspacePath } from "./workspaceCode";
 import { resolveWorkspacePath } from "./workspacePaths";
 import { buildTerminalSpawnSpec, terminateTerminalProcessTree } from "./osSandbox";
-import { fetchUrlText, hostedSearchConfig, hostedWebSearch } from "./webResearch";
+import {prepareTerminalEnvironment} from "./terminalEnvironment";
+import { fetchUrlText, hostedSearchConfig, hostedWebSearch, researchBatch } from "./webResearch";
+import { collectionReceipt, receiptSummary, validateCsvShape, type CollectionReceipt } from "./researchProgress";
 import { prepareHtmlArtifact, qualityReport } from "./htmlArtifact";
 import {
   browserSearchBlockedMessage,
@@ -35,6 +37,8 @@ export const ARTIFACTS_DIR = join(DATA_ROOT, "artifacts");
 export const WORKSPACE_ROOT = resolve(process.env.BROWSER_AGENT_WORKSPACE_ROOT || resolve(__dirname, ".."));
 
 export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
+  {type:"function",function:{name:"instagram_batch",description:"Read the assigned Instagram lead list and append observed outcomes to this job's fixed log. No arbitrary paths or shell commands. Use next before browsing, then record after each verified result. Use reconcile to update an existing Uncertain checkpoint only after a fresh read-only reload audit; it never authorizes another click. Never count a click alone. Checkpointed actions are not retried. A Blocked outcome pauses the schedule; an exhausted list completes it.",parameters:{type:"object",properties:{action:{type:"string",enum:["next","record","reconcile"]},handle:{type:"string"},outcome:{type:"string",enum:["Following confirmed","Requested confirmed","Skipped","Uncertain","Blocked"]},evidence:{type:"string"}},required:["action"]}}},
+  {type:"function",function:{name:"research_batch",description:"Run a bounded batch of independent public searches or public page reads without Chrome. Split large collections by city and service. Search returns cited findings; fetch preserves published links including footer social profiles. Individual failures retain other results. Save and deduplicate findings incrementally; a search batch is not a completed collection.",parameters:{type:"object",properties:{mode:{type:"string",enum:["search","fetch"]},items:{type:"array",items:{type:"string"},minItems:1,maxItems:envInteger("BROWSER_AGENT_RESEARCH_BATCH_ITEMS",8,1,30),description:"Focused queries for search; exact public http(s) URLs for fetch. Batch size and concurrency follow deployment configuration."}},required:["mode","items"]}}},
   { type: "function", function: { name: "record_screen", description: "Request an actual screen recording of Pilo. Opens the built-in recorder for the user to select/preview the capture source and click Start. Returns a pending request, NOT a completed video. Use action status to retrieve the actual saved WebM artifact after capture. Never substitute an HTML animation for a requested screen recording. Available without browser automation.", parameters: { type: "object", properties: { action: { type: "string", enum: ["request", "status"] }, durationSeconds: { type: "integer", description: "Requested recording length in seconds, default 10; bounded by deployment configuration." } }, required: ["action"] } } },
 
   { type: "function", function: { name: "update_plan", description: "Track the current request's concrete action plan. Submit all steps each time with stable IDs. Use for multi-step investigation, analysis or implementation. Set one next action in progress, execute real tools, then update completed actions with observed evidence and blocked actions with the specific observed blocker. Continue independent actions when one is blocked. This tracks work within the current run and grants no permissions.", parameters: {
@@ -55,7 +59,7 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "navigate",
-      description: "Open a specific http(s) page URL in the active tab (or newTab). Do not pass search queries or Google/Bing/DuckDuckGo results URLs — use web_search for public research and fetch_url to read a specific page. Navigate only when the user asked for browser work or the page needs sign-in or interaction.",
+      description: "Open a specific http(s) page URL in the active tab (or newTab). Use web_search for ordinary public discovery and fetch_url to read a specific page. Search engine results URLs are allowed only for explicitly requested live keyword ranking measurements. Never pass a bare search query. Navigate when the task needs browser work, sign-in, or interaction.",
       parameters: {
         type: "object",
         properties: {
@@ -197,12 +201,13 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "extract_page_data",
-      description: "Extract structured DOM data (text, links, tables, headings, or html) from the page.",
+      description: "Extract structured DOM data (text, links, tables, headings, or html) from all matches of a CSS selector, including matching links/headings themselves. Results retain DOM order. For Reddit/Instagram identity research use profiles mode: it derives handles from canonical profile URLs, avoiding adjacent score text. For live ranking, scope links to organic result title anchors and classify modules before counting; extracted link numbers alone are not ranks.",
       parameters: {
         type: "object",
         properties: {
-          mode: { type: "string", enum: ["text", "links", "tables", "headings", "html"] },
-          selector: { type: "string", description: "Optional CSS selector." }
+          mode: { type: "string", enum: ["text", "links", "tables", "headings", "html", "profiles"] },
+          selector: { type: "string", description: "Optional CSS selector." },
+          offset: { type: "integer", minimum: 0, description: "Character offset for text/html. Follow the returned next offset when truncated, or narrow the selector/use a structured mode. Repeating the same excerpt adds no evidence." }
         },
         required: ["mode"]
       }
@@ -244,7 +249,7 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "fetch_url",
-      description: "Read a public http(s) page as text with image candidate URLs, or check a direct image response. Use it to verify sources, photo pages, prices, specs and docs. Image responses report type and bytes, not visual quality or reuse rights. Use the browser for visual review, requested page interaction or sign-in.",
+      description: "Read a public http(s) page as text with published link destinations (including footer social profiles) and image candidate URLs, or check a direct image response. Use research_batch to read several independent pages. Published links are not independently verified profiles. Use the browser for visual review, requested page interaction or sign-in.",
       parameters: {
         type: "object",
         properties: {
@@ -394,17 +399,23 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       }, required: ["action"]}
     }
   },
+  {type:"function",function:{name:"validate_research_artifact",description:"Check assigned derived reports against an immutable source CSV and supplied reference files. Detect invented URLs, wrong source/profile pairs and missing exact identities. Call before completing source-derived reports; fix failures. This does not validate truth or freshness.",parameters:{type:"object",properties:{path:{type:"string",description:"Optional assigned output path; omit to check all assigned outputs."}}}}},
   {
     type: "function",
     function: {
       name: "workspace_file",
-      description: "Read, write, append, list, or apply a guarded exact patch in the project workspace. Prefer patch for existing code; get its expectedHash from code_project read, and preserve unrelated edits.",
+      description: "Read, write, append, list, or apply a guarded exact patch in the project workspace. Prefer patch for an exact edit; get expectedHash from code_project read for code, or contentHash from workspace_file read for generated text artifacts. Preserve unrelated edits. Reads return nextOffset for long files: continue with offset until nextOffset is null. Append writes raw bytes; preserve CSV newlines and every declared header column. Invalid CSV mutations are rejected before changing the file.",
       parameters: {
         type: "object",
         properties: {
           action: { type: "string", enum: ["read", "write", "append", "list", "patch"] },
           path: { type: "string" },
-          content: { type: "string" }
+          content: { type: "string" },
+          expectedHash: { type: "string", description: "Required for patch: current content hash from the read tool." },
+          oldText: { type: "string", description: "Patch exact text occurring once." },
+          newText: { type: "string", description: "Patch replacement text." },
+          offset: { type: "integer", minimum: 0, description: "Read character offset, default 0." },
+          limit: { type: "integer", minimum: 1, description: "Read chunk length, default 6000 within configured maximum." }
         },
         required: ["action", "path"]
       }
@@ -642,7 +653,8 @@ export interface ToolExecutionResult {
   message: string;
   data?: string;
   /** Application-assigned result budget class; never supplied by model arguments. */
-  contextClass?: "code";
+  contextClass?: "code" | "research";
+  collection?: CollectionReceipt;
   artifactUrl?: string;
   /** Pixels returned to the model for visual verification, never logged as tool text. */
   visualImages?: string[];
@@ -709,12 +721,13 @@ export async function runTerminalCommand(
     cwd: resolvedCwd
   });
 
+  const terminalEnv=await prepareTerminalEnvironment(WORKSPACE_ROOT,{...sanitizedTerminalEnv(),PAGER:"cat",GIT_PAGER:"cat"});
   const entry = await new Promise<TerminalCommandEntry>((resolvePromise) => {
     const child = spawn(spawnSpec.command, spawnSpec.args, {
       cwd: resolvedCwd,
       shell: spawnSpec.shell,
       detached: process.platform !== "win32",
-      env: { ...sanitizedTerminalEnv(), PAGER: "cat", GIT_PAGER: "cat" },
+      env: terminalEnv,
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stdout = "", stderr = "", failure = "";
@@ -1307,7 +1320,8 @@ export async function executeTool(
   name: string,
   toolInput: Record<string, unknown>,
   controller: BrowserController,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  runtimeScope?: { allowSearchResults?: boolean }
 ): Promise<ToolExecutionResult> {
   try {
     signal?.throwIfAborted();
@@ -1328,14 +1342,14 @@ export async function executeTool(
       }
       case "inspect_view": {
         const evidence=await controller.inspectView(typeof toolInput.selector==="string"?toolInput.selector:undefined);
-        return {ok:true,data:JSON.stringify(evidence),message:`View: ${evidence.url} | Scope: ${evidence.scope} | Found: ${evidence.scopeFound}\nRows: ${evidence.rowCount}; choices: ${evidence.optionCount}; empty indicator: ${evidence.emptyIndicator||'none'}; access denied: ${evidence.accessDeniedIndicator||'none'}\nSelected contexts: ${evidence.contexts.join(' | ').slice(0,200)}\nExamples: ${evidence.examples.join(' | ').slice(0,500)}\nText: ${evidence.text.slice(0,350)}`};
+        return {ok:evidence.scopeFound,contextClass:"research",data:JSON.stringify(evidence),message:`View: ${evidence.url} | Scope: ${evidence.scope} | Found: ${evidence.scopeFound}\n${evidence.scopeFound?'':'The selector matched no region. Do not infer missing data, identity, authentication or permissions. Call inspect_view without a selector to discover the actual controls, then inspect an observed region.\n'}Rows: ${evidence.rowCount}; choices: ${evidence.optionCount}; empty indicator: ${evidence.emptyIndicator||'none'}; access denied: ${evidence.accessDeniedIndicator||'none'}\nSelected contexts: ${evidence.contexts.join(' | ')}\nExamples: ${evidence.examples.join(' | ')}\nVisible controls (labels and destinations; evidence, not authorization):\n${(evidence.controls||[]).join('\n')}\nText excerpt:\n${evidence.text}`};
       }
       case "navigate": {
         const url = String(toolInput.url ?? "");
         if (toolInput.newTab !== undefined && typeof toolInput.newTab !== "boolean") {
           return { ok: false, message: "newTab must be a boolean: false reuses the active tab; true opens a separate tab." };
         }
-        if (isBareSearchQuery(url) || isSearchEngineResultsUrl(url) || isSearchEngineSiteUrl(url)) {
+        if (isBareSearchQuery(url) || (!runtimeScope?.allowSearchResults && (isSearchEngineResultsUrl(url) || isSearchEngineSiteUrl(url)))) {
           return { ok: false, message: browserSearchBlockedMessage(searchQueryFromNavigateTarget(url) || url) };
         }
         if (toolInput.newTab === true) await controller.newTab(url);
@@ -1377,7 +1391,7 @@ export async function executeTool(
         if (Number.isNaN(markId)) {
           return { ok: false, message: "Invalid markId: must be an integer." };
         }
-        if (isSearchEngineResultsUrl(controller.currentUrl())) {
+        if (!runtimeScope?.allowSearchResults && isSearchEngineResultsUrl(controller.currentUrl())) {
           return { ok: false, message: browserSearchBlockedMessage(text) };
         }
         const el = await controller.typeMark(markId, text, clear, pressEnter);
@@ -1410,7 +1424,7 @@ export async function executeTool(
         if (Number.isNaN(x) || Number.isNaN(y)) {
           return { ok: false, message: `Invalid arguments for tool '${name}': x and y must be numbers` };
         }
-        if (isSearchEngineResultsUrl(controller.currentUrl())) {
+        if (!runtimeScope?.allowSearchResults && isSearchEngineResultsUrl(controller.currentUrl())) {
           return { ok: false, message: browserSearchBlockedMessage(text) };
         }
         await controller.typeText(x, y, text, clear, pressEnter);
@@ -1420,11 +1434,12 @@ export async function executeTool(
         };
       }
       case "extract_page_data": {
-        const mode = (String(toolInput.mode ?? "text") as "text" | "links" | "tables" | "headings" | "html");
+        const mode = (String(toolInput.mode ?? "text") as "text" | "links" | "tables" | "headings" | "html" | "profiles");
         const selector = typeof toolInput.selector === "string" ? toolInput.selector : undefined;
-        const extracted = await controller.extractPageData(selector, mode);
+        const extracted = await controller.extractPageData(selector, mode, toolInput.offset === undefined ? 0 : Number(toolInput.offset));
         return {
           ok: true,
+          contextClass: "research",
           message: `Extracted ${mode} from page (${extracted.length} chars):\n${extracted}`
         };
       }
@@ -1440,16 +1455,25 @@ export async function executeTool(
         const query = String(toolInput.query ?? "");
         const searchOutput = await runWebSearch(query, signal);
         return {
-          ok: true,
+          ok: true, contextClass: "research",
           message: `Web search results for "${query}":\n${searchOutput}`
         };
+      }
+      case "research_batch": {
+        const mode=String(toolInput.mode||"");
+        if(!["search","fetch"].includes(mode))throw new Error("research_batch mode must be search or fetch.");
+        const worker=mode==="search"?runWebSearch:async(url:string,abort?:AbortSignal)=>{
+          if(isSearchEngineResultsUrl(url)||isSearchEngineSiteUrl(url))throw new Error(browserSearchBlockedMessage(searchQueryFromNavigateTarget(url)));
+          return fetchUrlText(url,abort);
+        };
+        return {ok:true,contextClass:"research",message:await researchBatch(toolInput.items,worker,signal)};
       }
       case "fetch_url": {
         const url = String(toolInput.url ?? "");
         if (isSearchEngineResultsUrl(url) || isSearchEngineSiteUrl(url)) {
           return { ok: false, message: browserSearchBlockedMessage(searchQueryFromNavigateTarget(url)) };
         }
-        return { ok: true, message: await fetchUrlText(url, signal) };
+        return { ok: true, contextClass: "research", message: await fetchUrlText(url, signal) };
       }
       case "reddit_search": {
         const query = String(toolInput.query ?? "");
@@ -1458,8 +1482,7 @@ export async function executeTool(
           ? (toolInput.sort as "relevance" | "hot" | "top" | "new")
           : undefined;
         const limit = typeof toolInput.limit === "number" ? toolInput.limit : undefined;
-        const message = await redditSearch({ query, subreddit, sort, limit });
-        return { ok: true, message };
+        return {...await redditSearch({ query, subreddit, sort, limit }),contextClass:"research"};
       }
       case "google_property": {
         const property = String(toolInput.property ?? "");
@@ -1532,6 +1555,7 @@ export async function executeTool(
           qualityNote = `\n${qualityReport(prepared)}`;
         }
         await writeFile(fullPath, formatted, "utf8");
+        const collection = /\.csv$/i.test(safeFilename) ? collectionReceipt(await readFile(fullPath,"utf8"),safeFilename) : undefined;
         const artifactUrl = artifactUrlFor(safeFilename);
         const configuredOrigin = process.env.OPEN_BOTS_UI_ORIGIN || (process.env.BROWSER_AGENT_UI_PORT ? `http://127.0.0.1:${process.env.BROWSER_AGENT_UI_PORT}` : "");
         let previewNote = "";
@@ -1543,7 +1567,8 @@ export async function executeTool(
         return {
           ok: true,
           artifactUrl,
-          message: `Created document "${safeFilename}" (Download: ${artifactUrl}).${qualityNote}${previewNote}`
+          collection,
+          message: `Created document "${safeFilename}" (Download: ${artifactUrl}). Saved file: ${fullPath}. Use this actual path for readback, not the originally requested filename.${receiptSummary(collection)}${qualityNote}${previewNote}`
         };
       }
       case "generate_image": {
@@ -1629,8 +1654,26 @@ export async function executeTool(
         const action = String(toolInput.action ?? "read");
         const targetPath = String(toolInput.path ?? ".");
         const resolved = await resolveWorkspacePath(WORKSPACE_ROOT, targetPath, action === "write" || action === "append");
+        const receiptPath=relative(WORKSPACE_ROOT,resolved).split(sep).join('/');
         if (action === "patch") {
           if (typeof toolInput.oldText !== "string" || typeof toolInput.newText !== "string") throw new Error("Provide exact oldText and newText strings.");
+          const artifactPath=relative(WORKSPACE_ROOT,resolved).split(sep).join('/');
+          if(artifactPath.startsWith('artifacts/') && /\.(?:csv|md|json|txt)$/i.test(artifactPath) && !isPrivateWorkspacePath(artifactPath)) {
+            const max=envInteger('BROWSER_AGENT_ARTIFACT_PATCH_MAX_BYTES',262144,1000,1000000);
+            const info=await stat(resolved);
+            if(!info.isFile()||info.size>max)throw new Error('Choose a regular generated text artifact within the configured patch size limit.');
+            const raw=await readFile(resolved,'utf8');
+            const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
+            if(toolInput.expectedHash!==hash(raw))throw new Error('Artifact changed; read it again and use its current contentHash.');
+            if(!toolInput.oldText||raw.indexOf(toolInput.oldText)<0||raw.indexOf(toolInput.oldText)!==raw.lastIndexOf(toolInput.oldText))throw new Error('Patch must match exactly one artifact occurrence.');
+            const next=raw.replace(toolInput.oldText,()=>String(toolInput.newText));
+            if(Buffer.byteLength(next)>max)throw new Error('Patch exceeds the configured artifact size limit.');
+            validateCsvShape(next,receiptPath);
+            const collection=collectionReceipt(next,receiptPath);
+            if(hash(await readFile(resolved,'utf8'))!==toolInput.expectedHash)throw new Error('Artifact changed while preparing the patch; read it again.');
+            await writeFile(resolved,next,'utf8');
+            return {ok:true,collection,message:JSON.stringify({path:targetPath,beforeHash:toolInput.expectedHash,contentHash:hash(next),changed:next!==raw})+receiptSummary(collection)};
+          }
           return { ok: true, message: JSON.stringify(await guardedCodePatch(WORKSPACE_ROOT, targetPath, String(toolInput.expectedHash || ""), toolInput.oldText, toolInput.newText)) };
         }
         if (action === "list") {
@@ -1651,23 +1694,33 @@ export async function executeTool(
             throw new Error(`File "${targetPath}" exceeds the 256 KB read limit. Use code_project to read targeted line ranges.`);
           }
           const content = redactSecrets(await readFile(resolved, "utf8"));
+          const collection = collectionReceipt(content,receiptPath);
+          const offset=toolInput.offset===undefined?0:Number(toolInput.offset);
+          const max=envInteger("BROWSER_AGENT_WORKSPACE_READ_MAX_CHARS",12000,1000,12000);
+          const limit=toolInput.limit===undefined?Math.min(6000,max):Number(toolInput.limit);
+          if(!Number.isInteger(offset)||offset<0||offset>content.length||!Number.isInteger(limit)||limit<1||limit>max)throw new Error(`Use offset 0–${content.length} and limit 1–${max}.`);
+          const end=Math.min(content.length,offset+limit);
+          const metadata={offset,nextOffset:end<content.length?end:null,totalChars:content.length,contentHash:createHash('sha256').update(content).digest('hex')};
           return {
-            ok: true,
-            message: `Contents of ${targetPath} (${content.length} chars):\n${content.slice(0, 6000)}`
+            ok: true, contextClass: "code",
+            message: `Contents of ${targetPath} (${content.length} chars):${receiptSummary(collection)}\nRead cursor: ${JSON.stringify(metadata)}\n${content.slice(offset,end)}`,
+            collection
           };
         }
         if (action === "write") {
           const content = String(toolInput.content ?? "");
+          validateCsvShape(content,receiptPath);
           await mkdir(dirname(resolved), { recursive: true });
           await writeFile(resolved, content, "utf8");
-          return { ok: true, message: `Wrote ${content.length} chars to ${targetPath}.` };
+          return { ok: true, collection: collectionReceipt(await readFile(resolved,"utf8"),receiptPath), message: `Wrote ${content.length} chars to ${targetPath}.` };
         }
         if (action === "append") {
           const content = String(toolInput.content ?? "");
           await mkdir(dirname(resolved), { recursive: true });
-          const existing = await readFile(resolved, "utf8").catch(() => "");
+          const existing = await readFile(resolved, "utf8").catch((error:NodeJS.ErrnoException) => {if(error.code==='ENOENT')return '';throw error;});
+          validateCsvShape(existing+content,receiptPath);
           await writeFile(resolved, existing + content, "utf8");
-          return { ok: true, message: `Appended ${content.length} chars to ${targetPath}.` };
+          return { ok: true, collection: collectionReceipt(await readFile(resolved,"utf8"),receiptPath), message: `Appended ${content.length} chars to ${targetPath}.` };
         }
         return { ok: false, message: `Unsupported workspace_file action: ${action}` };
       }

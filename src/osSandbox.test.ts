@@ -119,3 +119,22 @@ for (const stop of ["abort", "parent-exit"] as const) {
     }
   });
 }
+
+test('configured executable adapters stay inside the same OS sandbox',async()=>{
+ const previous=process.env.PILO_TERMINAL_EXECUTABLES_JSON;
+ const inside=fs.mkdtempSync(path.join(WORKSPACE_ROOT,'.pilo-adapter-test-'));
+ const outside=fs.mkdtempSync(path.join(os.tmpdir(),'pilo-adapter-outside-'));
+ try{
+  process.env.PILO_TERMINAL_EXECUTABLES_JSON=JSON.stringify({fixture_runtime:process.execPath});
+  const ok=await runTerminalCommand("fixture_runtime -e 'console.log(7*6)'",inside,5000,'agent');
+  assert.equal(ok.exitCode,0,ok.stderr);assert.equal(ok.stdout.trim(),'42');
+  const file=path.join(outside,'not-allowed');
+  const payload='require("fs").writeFileSync('+JSON.stringify(file)+',"blocked")';
+  const quote=(value:string)=>"'"+value.replace(/'/g,"'\\''")+"'";
+  const denied=await runTerminalCommand('fixture_runtime -e '+quote(payload),inside,5000,'agent');
+  assert.notEqual(denied.exitCode,0);assert.equal(fs.existsSync(file),false);
+ }finally{
+  if(previous===undefined)delete process.env.PILO_TERMINAL_EXECUTABLES_JSON;else process.env.PILO_TERMINAL_EXECUTABLES_JSON=previous;
+  fs.rmSync(inside,{recursive:true,force:true});fs.rmSync(outside,{recursive:true,force:true});
+ }
+});

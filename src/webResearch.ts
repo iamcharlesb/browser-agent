@@ -26,7 +26,7 @@ export function hostedSearchConfig(): HostedSearchConfig | null {
 
 const SEARCH_INSTRUCTIONS =
   "You are a web research worker. Search the web for the query and return only findings that answer it. " +
-  "Return at most 8 bullets, each one specific fact with its source URL in parentheses. Include prices, dates, " +
+  `Return at most ${envInteger("BROWSER_AGENT_SEARCH_RESULTS", 12, 1, 30)} findings, each with its source URL in parentheses. For business discovery preserve exact business names, locations, published social handles and profile URLs. Do not invent handles from names. Include prices, dates, ` +
   "versions and numbers exactly as published. Note conflicting sources and say when something could not be verified. " +
   "No introduction, no conclusion, no advice.";
 
@@ -62,7 +62,7 @@ export async function hostedWebSearch(query: string, config: HostedSearchConfig,
       model: config.model,
       instructions: SEARCH_INSTRUCTIONS,
       input: q,
-      tools: [{ type: "web_search_preview", search_context_size: "low" }]
+      tools: [{ type: "web_search_preview", search_context_size: ["low", "medium", "high"].includes(process.env.BROWSER_AGENT_SEARCH_CONTEXT_SIZE || "") ? process.env.BROWSER_AGENT_SEARCH_CONTEXT_SIZE : "medium" }]
     }),
     signal
   });
@@ -157,6 +157,56 @@ function decodeEntities(text: string): string {
     .replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec))).replace(/&amp;/g, "&");
 }
 
+/** Keep the destinations that text extraction loses, including footer social links. */
+export function pageLinkCandidates(html: string, pageUrl: string): Array<{ label: string; url: string }> {
+  const found = new Map<string, { label: string; url: string }>();
+  const source = html.replace(/<!--[\s\S]*?-->|<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, "");
+  for (const match of source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
+    const attrs: Record<string, string> = {};
+    for (const attr of match[1].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs[attr[1].toLowerCase()] = attr[2] ?? attr[3] ?? attr[4];
+    if (!attrs.href || attrs.href.length > 2048) continue;
+    try {
+      const url = new URL(decodeEntities(attrs.href), pageUrl);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) continue;
+      url.hash = "";
+      if (url.href === new URL(pageUrl).href || found.has(url.href)) continue;
+      const visibleLabel = match[2].replace(/<[^>]*>/g, " ").trim();
+      const label = decodeEntities(visibleLabel || attrs["aria-label"] || attrs.title || "").replace(/\s+/g, " ").trim().slice(0, 160);
+      found.set(url.href, {label, url:url.href});
+    } catch { /* Ignore malformed and non-web links. */ }
+  }
+  // Social profiles first so a long navigation menu cannot displace them.
+  const social = (url: string) => /(^|\.)(instagram|facebook|linkedin|tiktok|pinterest)\.com$/i.test(new URL(url).hostname);
+  return [...found.values()].sort((a,b) => Number(social(b.url)) - Number(social(a.url)))
+    .slice(0, envInteger("BROWSER_AGENT_FETCH_LINKS", 60, 1, 300));
+}
+
+/** Bounded read-only work, ordered results and individual failures; cancellation stays global. */
+export async function researchBatch(items: unknown, worker: (item: string, signal?: AbortSignal) => Promise<string>, signal?: AbortSignal): Promise<string> {
+  const limit = envInteger("BROWSER_AGENT_RESEARCH_BATCH_ITEMS", 8, 1, 30);
+  if (!Array.isArray(items) || !items.length || items.length > limit || items.some(item => typeof item !== "string" || !item.trim() || item.length > 2048)) throw new Error(`Provide between 1 and ${limit} nonempty research items.`);
+  const unique = [...new Set((items as string[]).map(item => item.trim()))];
+  const output = new Array<string>(unique.length);
+  const itemBudget = Math.floor(envInteger("BROWSER_AGENT_RESEARCH_TOOL_RESULT_CHARS", 24000, 1000, 100000)/unique.length)-2;
+  let next = 0;
+  await Promise.all(Array.from({length:Math.min(unique.length, envInteger("BROWSER_AGENT_RESEARCH_CONCURRENCY", 4, 1, 10))}, async () => {
+    while (next < unique.length) {
+      signal?.throwIfAborted();
+      const index = next++;
+      const heading = `Item ${index+1}: ${unique[index].slice(0,Math.max(8,Math.min(512,Math.floor(itemBudget/3))))}\n`;
+      const truncation = '\n[item truncated; read individually]';
+      const bound = (result:string) => heading + (result.length>itemBudget-heading.length
+        ? result.slice(0,Math.max(0,itemBudget-heading.length-truncation.length))+truncation.slice(0,Math.max(0,itemBudget-heading.length)) : result);
+      try {
+        const result=await worker(unique[index], signal);
+        output[index] = bound(result);
+      }
+      catch (error) { signal?.throwIfAborted(); output[index] = bound(`FAILED: ${(error as Error).message}`); }
+    }
+  }));
+  return output.join("\n\n");
+}
+
 export function htmlToText(html: string): { title: string; text: string } {
   const title = decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || "").replace(/\s+/g, " ").trim();
   const body = html
@@ -208,6 +258,23 @@ export function pageImageCandidates(html: string, pageUrl: string): string[] {
   return [...candidates];
 }
 
+/** Sparse extraction is a view limitation, not proof the requested fact is absent. */
+export function pageReadRecovery(text:string,requestedUrl:string,finalUrl:string):string {
+  const words=text.trim()?text.trim().split(/\s+/).length:0;
+  if(words>=envInteger("BROWSER_AGENT_FETCH_SPARSE_WORDS",40,1,500))return '';
+  let parent='';
+  try {
+    const requested=new URL(requestedUrl);
+    if(/^https?:$/.test(requested.protocol)&&!requested.username&&!requested.password) {
+      const segments=requested.pathname.split('/').filter(Boolean);
+      if(segments.length){segments.pop();requested.pathname='/'+segments.join('/')+(segments.length?'/':'');requested.search='';requested.hash='';parent=requested.href;}
+    }
+  }catch{/* No guessed navigation for invalid URLs. */}
+  return `\nExtraction quality: sparse (${words} words). HTTP success alone does not establish that the requested information is unavailable. The result may be a navigation, login or client-rendered shell. Inspect published navigation or another authoritative view before stopping.`+
+    (requestedUrl!==finalUrl?` Requested URL redirected to ${finalUrl}.`:'')+
+    (parent?` Possible parent page to inspect: ${parent} (inferred from the requested path; not fetched or verified, and not a factual citation).`:'');
+}
+
 /** Reads public page text and image sources, or reports a direct image response. */
 export async function fetchUrlText(raw: string, signal?: AbortSignal): Promise<string> {
   const maxChars = envInteger("BROWSER_AGENT_FETCH_CHARS", 6000, 500, 50_000);
@@ -224,6 +291,9 @@ export async function fetchUrlText(raw: string, signal?: AbortSignal): Promise<s
   const { title, text } = /html/i.test(type) ? htmlToText(body) : { title: "", text: body };
   const clipped = text.length > maxChars ? `${text.slice(0, maxChars)}\n[truncated: ${text.length - maxChars} more characters]` : text;
   const images = /html/i.test(type) ? pageImageCandidates(body, url.href) : [];
+  const links = /html/i.test(type) ? pageLinkCandidates(body, url.href) : [];
+  const linkSection = links.length ? `\n\nPublished links (page destinations, not independently verified profiles):\n${links.map(link => `${link.label || "Link"}: ${link.url}`).join("\n")}` : "";
   const imageSection = images.length ? `\n\nImage candidates (not visually reviewed or licensed by this tool):\n${images.join("\n")}` : "";
-  return `${title ? `Title: ${title}\n` : ""}URL: ${url}\n\n${clipped}${imageSection}`;
+  const recovery=/html/i.test(type)?pageReadRecovery(text,raw,url.href):'';
+  return `${title ? `Title: ${title}\n` : ""}URL: ${url}${recovery}${linkSection}\n\n${clipped}${imageSection}`;
 }

@@ -154,7 +154,11 @@ class BrowserWorkspace {
     const id = randomUUID();
     if (popupOptions) this.pendingPopups++;
     let view;
-    try { view = new this.WebContentsView({ webPreferences: {
+    try { view = new this.WebContentsView({
+      // Electron may have already created the popup's renderer. Replacing it breaks
+      // opener/postMessage and can throw when createWindow returns a different page.
+      ...(popupOptions?.webContents ? { webContents: popupOptions.webContents } : {}),
+      webPreferences: {
       ...popupOptions?.webPreferences,
       preload: undefined,
       session: this.session, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false
@@ -232,7 +236,7 @@ class BrowserWorkspace {
     if (popupOptions) {
       // Return the new webContents before asking Chromium for its DevTools target ID.
       // The opener is waiting synchronously for createWindow to return.
-      setImmediate(() => { this.pendingPopups--; if (!view.webContents.isDestroyed()) { this.layout(); this.changed(); } });
+      setImmediate(() => { this.pendingPopups--; this.layout(); this.changed(); });
     } else {
       this.layout();
       this.changed();
@@ -324,9 +328,13 @@ class BrowserWorkspace {
 
   removeTab(tab) {
     const index = this.tabs.indexOf(tab);
+    // A page may close itself during OAuth. Electron then clears the view's
+    // webContents before emitting destroyed; repeated close events are harmless.
+    if (index < 0) return;
+    const contents = tab.view.webContents;
     this.tabs = this.tabs.filter(item => item !== tab);
     this.window?.contentView.removeChildView(tab.view);
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    if (contents && !contents.isDestroyed()) contents.close();
     if (this.activeId === tab.id) this.activeId = this.tabs[Math.min(index, this.tabs.length - 1)]?.id || null;
     if (!this.tabs.length && this.window) this.newTab("about:blank");
     this.layout();

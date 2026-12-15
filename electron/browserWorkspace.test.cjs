@@ -7,7 +7,7 @@ function fixture(options = {}) {
   class View {
     constructor(options) {
       this.options = options;
-      this.webContents = new EventEmitter();
+      this.webContents = options.webContents || new EventEmitter();
       Object.assign(this.webContents, {
         url: "", title: "", destroyed: false, targetId: require("node:crypto").randomUUID(),
         getOrCreateDevToolsTargetId() { return this.targetId; },
@@ -93,6 +93,36 @@ test("bounds reject non-finite values before reaching native layout", () => {
   const { workspace } = fixture();
   workspace.setBounds({ x: -4, y: Infinity, width: NaN, height: 999999 });
   assert.deepEqual(workspace.bounds, { x: 0, y: 0, width: 0, height: 20000 });
+});
+
+test("a self-closing OAuth popup can lose its webContents before destroyed", async () => {
+  const { workspace, children } = fixture();
+  const opener = workspace.active();
+  const popup = opener.view.webContents.popup({ url: "https://example.com/callback" });
+  const contents = popup.createWindow({ webPreferences: {} });
+  const tab = workspace.active();
+  tab.view.webContents = undefined;
+  contents.destroyed = true;
+  assert.doesNotThrow(() => contents.emit("destroyed"));
+  assert.doesNotThrow(() => workspace.removeTab(tab));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(workspace.active(), opener);
+  assert.equal(children.size, 1);
+  assert.equal(workspace.pendingPopups, 0);
+});
+
+test("OAuth popups retain Electron's supplied webContents and safe preferences", async () => {
+  const { workspace } = fixture();
+  const opener=workspace.active().view.webContents;
+  const supplied=new EventEmitter();
+  const popup=opener.popup({url:"https://accounts.google.com/signin"});
+  const contents=popup.createWindow({webContents:supplied,webPreferences:{nodeIntegration:true,contextIsolation:false,sandbox:false,preload:"untrusted.js"}});
+  assert.equal(contents,supplied,"createWindow must return the exact Electron-created popup renderer");
+  const prefs=workspace.active().view.options.webPreferences;
+  assert.equal(prefs.nodeIntegration,false);assert.equal(prefs.contextIsolation,true);assert.equal(prefs.sandbox,true);assert.equal(prefs.preload,undefined);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(workspace.pendingPopups,0);
+  assert.equal(workspace.tabs.length,2);
 });
 
 test("new-tab commands await navigation and snapshots replace stale blank titles", async () => {

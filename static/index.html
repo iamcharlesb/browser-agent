@@ -27,8 +27,8 @@
   --brand-gradient: var(--brand);
   --green: #16a34a;
   --green-soft: #f0fdf4;
-  --red: #dc2626;
-  --red-soft: #fef2f2;
+  --red: #475569;
+  --red-soft: #f1f5f9;
   --amber: #d97706;
   --message-column-max-width: 800px;
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -281,7 +281,7 @@ button { color: inherit; }
   transition: opacity 0.14s ease, background 0.14s ease;
 }
 .agent-row:hover .agent-delete { opacity: 1; }
-.agent-row .agent-delete:hover { background: rgba(220, 38, 38, 0.1); color: var(--red); }
+.agent-row .agent-delete:hover { background: var(--red-soft); color: var(--red); }
 
 .agent-avatar {
   width: 38px;
@@ -1837,9 +1837,9 @@ dialog::backdrop {
   to { opacity: 1; transform: translateY(0); }
 }
 .bubble.error {
-  color: #991b1b;
-  background: #fef2f2;
-  border-color: #fecaca;
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border);
 }
 .bubble.success {
   color: var(--text);
@@ -3480,7 +3480,7 @@ dialog.modal-dialog::backdrop {
   line-height: 1.4;
 }
 #google-signin-status:empty { display: none; }
-#google-signin-status.is-error { color: #b91c1c; }
+#google-signin-status.is-error { color: var(--text); }
 #google-signin-session { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
 #google-signin-session[hidden] { display: none; }
 #google-signout-button,
@@ -5440,7 +5440,7 @@ body {
 
 /* Compact navigation and one consistent expanded workspace header. */
 #sidebar .agent-delete, #sidebar .catalog-remove { opacity:1; flex:0 0 24px; width:24px; height:24px; padding:3px; border:0; border-radius:5px; color:var(--muted); background:transparent; cursor:pointer; }
-#sidebar .catalog-remove:hover, #sidebar .agent-delete:hover { color:var(--red); background:#fee2e2; }
+#sidebar .catalog-remove:hover, #sidebar .agent-delete:hover { color:var(--red); background:var(--red-soft); }
 #sidebar .army-bot-item-copy { flex:1; min-width:0; }
 #app.browser-focus #topbar .topbar-left, #app.browser-focus #topbar .topbar-segmented { display:none; }
 #topbar #workspace-pane-bar { display:flex; flex:1 1 auto; min-width:0; height:42px; min-height:42px; padding:0 8px; border:0; border-left:1px solid #eceef2; margin-left:10px; background:transparent; -webkit-app-region:no-drag; }
@@ -5494,6 +5494,9 @@ body {
 .marketing-history-menu { position:absolute; z-index:75; top:calc(100% + 6px); right:0; width:260px; max-height:280px; overflow:auto; border:1px solid var(--border); border-radius:10px; padding:5px; background:var(--surface); box-shadow:0 8px 28px #0002; }
 .marketing-history-menu .btn-secondary { display:block; width:100%; text-align:left; border:0; padding:8px; font-size:12px; background:transparent; }
 .marketing-update-badge { border:0; background:#fff0e8; color:#b33c10; font:600 10px var(--font-ui); border-radius:999px; width:19px; height:19px; flex:0 0 19px; cursor:pointer; }
+#app.sidebar-collapsed .agent-row, #app.sidebar-collapsed #pilo-companion-row { width:40px; min-height:40px; padding:0; gap:0; }
+#app.sidebar-collapsed .agent-row .marketing-update-badge { position:absolute; top:1px; right:1px; width:16px; height:16px; padding:0; display:grid; place-items:center; font-size:9.5px; line-height:1; box-shadow:0 0 0 2px var(--sidebar); }
+#app.sidebar-collapsed .agent-row .army-bot-spinner { position:absolute; top:3px; right:3px; }
 .marketing-merge-card h3 { margin:0 0 10px; font-size:17px; }
 .marketing-merge-card h4 { font-size:14px; margin:18px 0 6px; }
 .marketing-context-counts,.marketing-task-note { color:var(--muted); font-size:12px; }
@@ -7396,9 +7399,10 @@ body {
 
   var botIconStyle = "classic";
   try { if (localStorage.getItem("piloBotIconStyle") === "colorful") botIconStyle = "colorful"; } catch (_) {}
+  var piloMiniIconSeq = 0;
   function renderMiniatureBotIcon(agent) {
     var name = String(agent && (agent.name || agent.profileId) || "").toLowerCase();
-    var paths = '<rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 3v4M9 12v2m6-2v2M9 19v2m6-2v2"/>';
+    var paths = "";
     if (/news|trend/.test(name)) paths = '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h3m3 0h2m-8 3h8"/>';
     else if (/engineer|code|coding|devops|terminal|architect|osmani|karpathy|wang|supercomputer|website/.test(name)) paths = '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/>';
     else if (/blog|writer|resume|content/.test(name)) paths = '<path d="M14 3H5v18h14V8zm0 0v5h5M8 12h8m-8 4h6"/>';
@@ -7407,6 +7411,10 @@ body {
     else if (/analyst|finance|cramer|wall street|goldman/.test(name)) paths = '<path d="M4 3v17h17M8 16v-4m5 4V8m5 8V5"/>';
     else if (/animator|designer/.test(name)) paths = '<path d="m4 20 4-1L20 7l-3-3L5 16zm10-13 3 3"/>';
     else if (/founder|manager|zuckerberg|pichai|operator/.test(name)) paths = '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V3h8v4M3 12h18m-11 0v3h4v-3"/>';
+    if (!paths) {
+      var gradId = "pilo-mini-grad-" + (++piloMiniIconSeq);
+      return '<svg class="mini-bot-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true"><defs><radialGradient id="' + gradId + '" cx="40%" cy="30%" r="70%"><stop offset="0%" stop-color="#ffffff"/><stop offset="65%" stop-color="#e4e7f2"/><stop offset="100%" stop-color="#cbd5e1"/></radialGradient></defs><path d="M16 4c4.5 0 6.8 2.4 8.5 5 1.8 2.7 3.5 4.8 3.5 8.5 0 4.8-3.8 8.5-12 8.5S4 22.3 4 17.5c0-3.7 1.7-5.8 3.5-8.5C9.2 6.4 11.5 4 16 4Z" fill="url(#' + gradId + ')" stroke="#94a3b8" stroke-width="1.1"/><ellipse cx="13" cy="16" rx="1.6" ry="2.2" fill="#18181b"/><ellipse cx="19" cy="16" rx="1.6" ry="2.2" fill="#18181b"/></svg>';
+    }
     return '<svg class="mini-bot-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
   }
   function applyAvatarElement(el, agent, working, expressive) {

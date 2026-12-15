@@ -10,9 +10,15 @@ export function createModelClient(modelId: string, options: ModelClientOptions =
   const apiKey = options.apiKey ?? (provider ? providerKey(provider) : undefined);
   const baseURL = options.baseURL ?? (provider ? providerURL(provider) : undefined);
   if (model.provider === "compatible" && !baseURL) throw new Error("Set the OpenAI-compatible API endpoint in Settings or COMPATIBLE_BASE_URL.");
+  const timeoutMs=options.timeoutMs??envInteger("BROWSER_AGENT_MODEL_TIMEOUT_MS",120_000);
+  const underlyingFetch=options.fetch??globalThis.fetch;
+  // The SDK clears its own fetch timer once headers arrive. Keep a separate
+  // signal alive through body consumption so a partial JSON response cannot hang.
+  const deadlineFetch:typeof fetch=(input,init)=>underlyingFetch(input,{...init,
+    signal:init?.signal?AbortSignal.any([init.signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs)});
   const client = new OpenAI({ apiKey: apiKey || "local-unconfigured", maxRetries: 0,
-    timeout: options.timeoutMs ?? envInteger("BROWSER_AGENT_MODEL_TIMEOUT_MS", 120_000),
-    ...(baseURL ? { baseURL } : {}), ...(options.fetch ? { fetch: options.fetch } : {}),
+    timeout: timeoutMs,
+    ...(baseURL ? { baseURL } : {}), fetch:deadlineFetch,
     ...(provider?.headers ? { defaultHeaders: provider.headers } : {}) });
   return {
     client,

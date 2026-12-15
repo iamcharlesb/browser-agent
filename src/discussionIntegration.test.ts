@@ -51,6 +51,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
   await copyFile(resolve(__dirname, "..", "README.md"), join(directory, "README.md"));
   for (const file of ["index.html", "botCharacterArtwork.js", "botCharacters.js", "botCharacters.css", "webmDuration.js", "screenRecorder.js", "guidedDemo.js", "demoAudio.js", "browserRuntime.js", "botCatalog.js", "marketingBot.js", "uiState.js", "responseMarkdown.js", "runStream.js", "artifactPreview.js", "pilo-logo.png", "pilo-icon.png", "pilo-dock-icon-v4.png"]) await copyFile(resolve(__dirname, "..", "static", file), join(directory, "static", file));
   let capturedPersonaPrompt = "";
+  let onDemandToolNames:string[]=[];let onDemandContext="";
   const cliPrompts: string[] = [];
   let cliToolCalls = 0;
   const teamPrompts: Array<{ name: string; text: string; tools: string[] }> = [];
@@ -66,6 +67,10 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
     for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw);
     modelCalls++;
+    if(scenario==="on-demand-tools") {
+      onDemandToolNames=(body.tools||[]).map((tool:any)=>tool.name||tool.function?.name);onDemandContext=JSON.stringify(body);
+      res.setHeader("content-type","application/json");res.end(JSON.stringify(response(message("Tool-availability check complete."),modelCalls)));return;
+    }
     if (scenario === "marketing-continuity") {
       res.setHeader("content-type","application/json");
       marketingEvidence.push(JSON.stringify(body));
@@ -98,6 +103,8 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
     }
     if (scenario === "team" || scenario === "team-failure") {
       const instructions = String(body.instructions || "");
+      const promptText=instructions+"\n"+JSON.stringify(body.input||body.messages||[]);
+      assert.doesNotMatch(instructions,/OWN_WORK_\d|ASYNC_A/,"Historical worker reports belong in reference data, not system instructions");
       const name = /^You are ([^.]+)\./.exec(instructions)?.[1] || "unknown";
       const names = (body.tools || []).map((tool: any) => tool.name || tool.function?.name);
       res.setHeader("content-type", "application/json");
@@ -105,9 +112,9 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         teamFinalPrompt = JSON.stringify(body); finalCalls++;
         res.end(JSON.stringify(response(message("The requested team reports have been collected. Here are the supported next steps; no recurring work was scheduled."), modelCalls)));
       } else {
-        teamPrompts.push({ name, text: instructions, tools: names });
+        teamPrompts.push({ name, text: promptText, tools: names });
         if (scenario === "team-failure" && name === "SEO Specialist") { res.statusCode = 400; res.end(JSON.stringify({ error: { message: "Synthetic SEO outage", type: "invalid_request_error" } })); }
-        else res.end(JSON.stringify(response(message(instructions.includes("PEER DISCUSSION:") ? `${name}: after reviewing peer findings, I challenge the acquisition assumption and revise the recommendation based on the shared evidence.` : `${name}: a concrete role-specific next action, with historical work clearly labelled.`), modelCalls)));
+        else res.end(JSON.stringify(response(message(promptText.includes("PEER DISCUSSION:") ? `${name}: after reviewing peer findings, I challenge the acquisition assumption and revise the recommendation based on the shared evidence.` : `${name}: a concrete role-specific next action, with historical work clearly labelled.`), modelCalls)));
       }
       return;
     }
@@ -205,6 +212,21 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
       assert.equal(terminal?.terminationReason, "browser_scope_unavailable");
       assert.match(terminal?.summary, /catherine.*regular Chrome/);
       assert.equal(modelCalls, before);
+    });
+    await t.test("on-demand tool availability follows execution permissions independently of task wording",async()=>{
+      scenario="on-demand-tools";
+      for(const engine of ["cheap","openai-sdk"])for(const [mode,optOut] of [["act",false],["browse",false],["chat",false],["act",true]] as const) {
+        const terminal=await new TerminalClient(base).run({task:(optOut?"Do not use the browser. ":"")+"Do the next item.",botName:"Implicit task "+engine+mode+optOut,interactionMode:mode,agentEngine:engine as "cheap"|"openai-sdk",model:"integration-model"},{signal:AbortSignal.timeout(10000)});
+        assert.equal(terminal.success,true,terminal.summary);
+        const allowed=mode!=="chat"&&!optOut;
+        assert.equal(onDemandToolNames.includes("list_tabs"),allowed);
+        assert.equal(onDemandToolNames.includes("click_mark"),allowed&&mode!=="browse");
+        assert.ok(onDemandToolNames.includes("workspace_file"));
+        assert.ok(onDemandToolNames.includes("run_terminal_command"));
+        assert.ok(onDemandContext.includes('browser enabled: '+(allowed?'yes':'no')));
+        assert.ok(onDemandContext.includes('engine: '+engine),onDemandContext.slice(0,600));
+      }
+      scenario="repeat";
     });
     await t.test("direct HTML and SVG artifacts cannot execute scripts or access the app API", async () => {
       const { writeFile } = await import("node:fs/promises");
@@ -593,7 +615,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.match(prompt.text, /MagicSite landscapers/);
         assert.match(prompt.text, /usable role-specific draft or analysis/);
         // Consulted specialists may research and compute but never act: no browser, files, terminal, paid or outward tools.
-        assert.deepEqual(prompt.tools.slice().sort(), ["calculate", "fail_task", "fetch_url", "finish_task", "knowledge_base", "web_search"]);
+        assert.deepEqual(prompt.tools.slice().sort(), ["calculate", "fail_task", "fetch_url", "finish_task", "knowledge_base", "research_batch", "web_search"]);
         assert.equal(await readFile(join(dataRoot, ".browser-agent-task-memory", botIdFromName(peer.name) + ".json"), "utf8"), before.get(peer.name), "consultation did not replace the worker's user task");
       }
       assert.deepEqual(result.coordination.requested, peers.map(peer => peer.name));

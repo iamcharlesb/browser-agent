@@ -44,3 +44,6 @@ voice-note-macos/.build/
 
 # Generated named Electron shell; rebuilt from npm dependencies.
 .desktop/
+
+# Operator-configured terminal executable adapters.
+.browser-agent-terminal-bin/

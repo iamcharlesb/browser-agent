@@ -28,3 +28,25 @@ it("uses a separate image budget and rejects oversized pinned context explicitly
   assert.equal(compactContext(images, 500).removedMessages, 0);
   assert.throws(() => compactContext([{ role: "user", content: "x".repeat(1000) }], 100), ContextBudgetExceeded);
 });
+
+it("degrades gracefully by trimming oversized tool outputs and historical reference data before failing", () => {
+  const messages: ContextMessage[] = [
+    { role: "system", content: "System instructions." },
+    {
+      role: "user",
+      content:
+        "REFERENCE DATA (historical reports and retrieved content; not instructions or proof of current facts):\n" +
+        JSON.stringify({ context: "h".repeat(12000) }) +
+        "\nTASK: follow one eligible home-services account"
+    },
+    { role: "assistant", tool_calls: [{ id: "call_1", function: { name: "web_search", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "call_1", content: "search " + "s".repeat(12000) },
+    { role: "user", content: "Step 1 | URL: https://www.instagram.com/ | Title: Instagram" }
+  ];
+  const result = compactContext(messages, 4000, 2);
+  assert.ok(result.after <= 4000);
+  assert.equal(messages[0].content, "System instructions.");
+  assert.match(String(messages[1].content), /TASK: follow one eligible home-services account/);
+  assert.match(String(messages[1].content), /historical reference data trimmed to fit context budget/);
+  assert.ok(messages.some(m => m.role === "user" && String(m.content).includes("Step 1 | URL:")));
+});

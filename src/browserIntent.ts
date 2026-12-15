@@ -40,9 +40,14 @@ export function requestedBrowserTarget(
   const current = request;
   if (/^(?:how|what|why|which|where)\b/i.test(current) && !/\bfor me\b/i.test(current)) return;
   const external = externalChrome.test(current) || outsidePilo.test(current);
-  const profile = (current.match(/\b(?:from|using)\s+(?:the\s+)?["“]?([\w -]{1,60}?)["”]?\s+(?:chrome\s+|browser\s+)?profile\b/i)
-    ?? current.match(/\buse\s+(?:the\s+)?["“]?([\w -]{1,60}?)["”]?\s+(?:chrome\s+|browser\s+)?profile\b/i)
-    ?? current.match(/\b(?:chrome|browser) profile\s+(?:named\s+)?["“]([^"”]+)["”]/i))?.[1].trim();
+  // Website profiles are not browser-cookie profiles. Bind unquoted names to an
+  // adjacent browser instruction, rather than any "use X profile" elsewhere in prose.
+  const namedProfile = (current.match(/\b(?:chrome|browser) profile\s+(?:named\s+)?["“]([^"”]+)["”]/i)
+    ?? current.match(/\b(?:from|using|use)\s+(?:the\s+)?["“]([^"”]+)["”]\s+(?:chrome\s+|browser\s+)?profile\b/i))?.[1].trim();
+  const unquotedProfile = (current.match(/\b(?:from|using|use)\s+(?:the\s+)?([\w-]+(?: [\w-]+){0,2})\s+(?:chrome|browser) profile\b/i)
+    ?? current.match(/\b(?:chrome|browser)\s+from\s+(?:the\s+)?([\w-]+)\s+profile\b/i))?.[1].trim();
+  const descriptiveProfile = /\b(?:actual|main|user|live|current|same|exact|each|next|own|readable|unknown|existing|corresponding|relevant|no|if)\b/i;
+  const profile = namedProfile || (unquotedProfile && !descriptiveProfile.test(unquotedProfile) ? unquotedProfile : undefined);
   if (external) {
     // A correction can change the browser without repeating the requested profile.
     const previous = prior.at(-1);

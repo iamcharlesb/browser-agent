@@ -69,11 +69,13 @@ test("checking a live preview or asking the bot to take over the screen grants b
   }
 });
 
-test("topic tools are sent only when the request mentions their topic", () => {
+test("core tools remain available while optional topic tools can be pruned", () => {
   assert.equal(toolNeededForRequest("understand_youtube_video", "Summarize https://youtu.be/abc"), true);
   assert.equal(toolNeededForRequest("understand_youtube_video", "Find hibiscus that ships to 95119"), false);
   assert.equal(toolNeededForRequest("run_terminal_command", "Fix the failing test in my repo"), true);
-  assert.equal(toolNeededForRequest("run_terminal_command", "Write a LinkedIn post"), false);
+  assert.equal(toolNeededForRequest("run_terminal_command", "Write a LinkedIn post"), true);
+  assert.equal(toolNeededForRequest("workspace_file", "Do the next item"), true);
+  assert.equal(toolNeededForRequest("code_project", "Do the next item"), true);
   assert.equal(toolNeededForRequest("web_search", "anything"), true);
   process.env.BROWSER_AGENT_TOOL_PRUNING = "off";
   try { assert.equal(toolNeededForRequest("google_property", "Write a LinkedIn post"), true); }
@@ -109,7 +111,7 @@ for (const engine of ["cheap", "openai-sdk"] as const) test(`${engine} writes wi
     const request = JSON.parse(String(init?.body));
     assert.match(request.instructions, /BROWSER ACCESS/);
     assert.match(request.instructions, /web_search/);
-    assert.match(request.instructions, /Never open Google\/Bing\/DuckDuckGo/);
+    assert.match(request.instructions, /ordinary public discovery uses web_search/);
     return new Response(JSON.stringify(makeResponsesPayload([{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Bring your garden to life with vibrant hibiscus. Explore our nursery collection and find your next favorite bloom." }] }])), { headers: { "content-type": "application/json" } });
   };
   const result = await new AgentOrchestrator({ task: "Write a short landing page paragraph for a hibiscus nursery", model: "gpt-6-luna", apiKey: "test-key", agentEngine: engine, interactionMode: "turbo", browser, fetch }).run();

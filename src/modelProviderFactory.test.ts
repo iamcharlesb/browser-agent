@@ -1,3 +1,4 @@
+import {once} from "node:events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createModelClient } from "./modelProviderFactory";
@@ -89,4 +90,15 @@ test("providerCatalog and resolveModel support Ollama, Hugging Face, and Chinese
   assert.equal(resolveModel("Baichuan4").provider, "baichuan");
   assert.equal(resolveModel("doubao-pro-32k").provider, "doubao");
   assert.equal(resolveModel("step-2-16k").provider, "stepfun");
+});
+
+test('configured model timeout covers response bodies after headers arrive, without hidden SDK retries',async()=>{
+ const {createServer}=await import('node:http');let requests=0;
+ const server=createServer((req,res)=>{requests++;res.writeHead(200,{'content-type':'application/json'});res.flushHeaders();res.write('{"id":"partial",');setTimeout(()=>res.end('"object":"chat.completion","created":1,"model":"fixture","choices":[]}'),400);});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const {client}=createModelClient('timeout-fixture',{apiKey:'fixture-test-key',baseURL:'http://127.0.0.1:'+(server.address() as any).port+'/v1',timeoutMs:100});
+  const start=Date.now();await assert.rejects(client.chat.completions.create({model:'timeout-fixture',messages:[{role:'user',content:'test'}]}));
+  assert.ok(Date.now()-start<350,'Body read must respect the configured deadline, not wait for a later response');assert.equal(requests,1);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });

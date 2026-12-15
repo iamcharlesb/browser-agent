@@ -196,6 +196,10 @@ async function freePort() {
     assert.equal(await popup.evaluate(() => Boolean(window.opener)), true);
     state = await ui.evaluate(() => window.openBotsDesktop.getBrowserState());
     assert.equal(state.tabs.length, 3);
+    await target.evaluate(() => { window.oauthReceipt = null; window.addEventListener('message', event => { window.oauthReceipt = event.data; }); });
+    await popup.evaluate(() => { window.opener.postMessage('oauth-complete', location.origin); window.close(); });
+    await ui.waitForFunction(() => window.openBotsDesktop.getBrowserState().then(state => state.tabs.length === 2));
+    await target.waitForFunction(() => window.oauthReceipt === 'oauth-complete');
     await ui.evaluate(() => window.openBotsDesktop.browserCommand({type:'switch_tab',index:1}));
     console.log('Checking backend restart.');
     // Restart only the watched server using an isolated copy of the built modules.
@@ -214,7 +218,7 @@ async function freePort() {
     assert.equal(await target.locator('#draft').inputValue(), 'keep this unsaved text');
     await ui.waitForFunction(() => window.openBotsDesktop);
     state = await ui.evaluate(() => window.openBotsDesktop.getBrowserState());
-    assert.equal(state.tabs.length, 3);
+    assert.equal(state.tabs.length, 2);
     await ui.reload();
     await ui.waitForFunction(() => window.openBotsDesktop && document.querySelector('#sidebar-plus'));
     await ui.waitForTimeout(400);

@@ -3,6 +3,7 @@
  * Reddit and Google properties when the goal is research or drafts.
  */
 
+import {envInteger} from './runtimeConfig';
 const MAX_ADAPTER_CHARS = 1400;
 
 function truncate(text: string, max = MAX_ADAPTER_CHARS): string {
@@ -18,9 +19,9 @@ export interface RedditSearchOptions {
 }
 
 /** Public Reddit JSON (no OAuth). Read-only research; never posts. */
-export async function redditSearch(options: RedditSearchOptions): Promise<string> {
+export async function redditSearch(options: RedditSearchOptions): Promise<{ok:boolean;message:string}> {
   const query = options.query.trim();
-  if (!query) return "reddit_search requires a non-empty query.";
+  if (!query) return {ok:false,message:"reddit_search requires a non-empty query."};
   const limit = Math.min(Math.max(options.limit ?? 8, 1), 15);
   const sort = options.sort ?? "relevance";
   const sub = options.subreddit?.replace(/^r\//i, "").trim();
@@ -38,17 +39,17 @@ export async function redditSearch(options: RedditSearchOptions): Promise<string
       signal: AbortSignal.timeout(12_000)
     });
     if (!res.ok) {
-      return truncate(
+      return {ok:false,message:truncate(
         `Reddit search HTTP ${res.status}. This API request failed; it does not establish whether the browser is blocked. Use navigate to inspect the relevant community in Connected Chrome, or try web_search. ` +
           `Do not scrape reddit.com in Playwright-launched Chrome if you hit a bot wall.`
-      );
+      )};
     }
     const data = (await res.json()) as {
       data?: { children?: Array<{ data?: Record<string, unknown> }> };
     };
     const children = data.data?.children ?? [];
     if (children.length === 0) {
-      return `No Reddit results for "${query}"${sub ? ` in r/${sub}` : ""}.`;
+      return {ok:true,message:`No Reddit results for "${query}"${sub ? ` in r/${sub}` : ""}.`};
     }
     const lines = children.map((child, i) => {
       const d = child.data ?? {};
@@ -57,16 +58,18 @@ export async function redditSearch(options: RedditSearchOptions): Promise<string
       const score = d.score ?? "?";
       const comments = d.num_comments ?? "?";
       const permalink = d.permalink ? `https://www.reddit.com${d.permalink}` : "";
+      const author = typeof d.author==='string' && !['[deleted]','AutoModerator'].includes(d.author) ? `u/${d.author}` : 'Author unavailable or automated';
+      const created = typeof d.created_utc==='number' && Number.isFinite(d.created_utc) && d.created_utc>0 && d.created_utc<253402300799 ? new Date(d.created_utc*1000).toISOString() : 'Date unavailable';
       const selftext = String(d.selftext ?? "")
         .replace(/\s+/g, " ")
-        .slice(0, 160);
-      return `${i + 1}. [${subreddit}] ${title} (↑${score} · ${comments} comments)\n   ${permalink}${selftext ? `\n   ${selftext}` : ""}`;
+        .slice(0, 600);
+      return `${i + 1}. [${subreddit}] ${title} (↑${score} · ${comments} comments)\n   Author: ${author}; posted: ${created}; archived: ${d.archived===true}; locked: ${d.locked===true}\n   ${permalink}${selftext ? `\n   ${selftext}` : ""}`;
     });
-    return truncate(
-      `Reddit research (public JSON, read-only — draft only; never auto-post):\n${lines.join("\n")}`
-    );
+    return {ok:true,message:truncate(
+      `Reddit research (public JSON, read-only — draft only; never auto-post):\n${lines.join("\n")}`,envInteger('BROWSER_AGENT_REDDIT_RESULT_CHARS',10000,1400,40000)
+    )};
   } catch (err) {
-    return truncate(`Reddit search failed: ${(err as Error).message}. Try web_search or Connected Chrome.`);
+    return {ok:false,message:truncate(`Reddit search failed: ${(err as Error).message}. Try web_search or Connected Chrome.`)};
   }
 }
 

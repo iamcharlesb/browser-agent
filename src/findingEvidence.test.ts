@@ -15,6 +15,37 @@ test('absence claims require the intended current tab and fresh scoped evidence 
  assert.ok(findingEvidenceIssue('There are no records.',current,evidence({scopeFound:false})));
 });
 
+test('authentication refusals need fresh scoped evidence rather than page-type guesses',()=>{
+ for (const claim of ["I'm not logged into an account.", "You are signed out.", "The account is not currently signed in.", "This requires you to log in."]) {
+  assert.ok(findingEvidenceIssue(claim,current),claim);
+  assert.ok(findingEvidenceIssue(claim,current,evidence({examples:['Account menu', 'My profile']})),claim);
+  assert.equal(findingEvidenceIssue(claim,current,evidence({accessDeniedIndicator:'Sign in to continue'})),null);
+ }
+ assert.equal(findingEvidenceIssue('The account is not logged out.',current),null);
+ assert.equal(findingEvidenceIssue('The account is signed in.',current),null);
+});
+
+for(const agentEngine of ['cheap','openai-sdk'] as const) {
+ test(`${agentEngine} verifies browser-derived completion without relying on refusal wording`,async()=>{
+  let calls=0,inspections=0;
+  let inspected:ViewInspection|undefined;
+  const state:PageState={...current,title:'Record',requiresHumanVerification:false,screenshotB64:'',elements:[],pageText:'Target record 251 connections',capturedAt:Date.now()};
+  const loading:PageState={...state,stateHash:'loading',pageText:'Loading earlier view'};
+  const browser={isStarted:true,sessionMode:'persistent',currentUrl:()=>current.url,captureState:async()=>inspections?state:loading,get lastViewInspection(){return inspected;},inspectView:async()=>{inspections++;inspected=evidence({scope:'current page',controls:['a: Operator account -> https://example.test/operator','button: Connected'],text:'Target record 251 connections'});return inspected;}} as unknown as BrowserController;
+  const fetch:typeof globalThis.fetch=async(_input,init)=>{
+   calls++;
+   if(calls===2){assert.match(String(init?.body),/Operator account.*Connected/);assert.doesNotMatch(String(init?.body),/non-signed-in public browser session/);}
+   const text=calls===1?'This appears to be a non-signed-in public browser session.':'The session control is Operator account and the target relationship button reads Connected.';
+   return new Response(JSON.stringify({id:`r${calls}`,object:'response',status:'completed',output:[{type:'message',id:`m${calls}`,role:'assistant',status:'completed',content:[{type:'output_text',text}]}]}),{headers:{'content-type':'application/json'}});
+  };
+  const events:any[]=[];
+  const result=await new AgentOrchestrator({task:'Read the current page and report the session identity and target relationship control.',agentEngine,interactionMode:'browse',model:'gpt-6-luna',apiKey:'test-key',fetch,browser,maxSteps:6,onEvent:event=>events.push(event)}).run();
+  assert.equal(result.success,true,result.summary);assert.match(result.summary,/Operator account/);assert.equal(calls,2);assert.equal(inspections,1);
+  assert.ok(events.some(event=>event.type==='completion_rejected'));
+  assert.ok(events.some(event=>event.toolName==='inspect_view'&&event.automatic&&event.ok));
+ });
+}
+
 test('visible choices/rows contradict absence; explicit scoped emptiness and access denial are reportable',()=>{
  assert.ok(findingEvidenceIssue('There are no available accounts.',current,evidence({optionCount:3,examples:['Account A','Account B']})));
  assert.ok(findingEvidenceIssue('There are no orders in this table.',current,evidence({rowCount:2})));
@@ -24,8 +55,8 @@ test('visible choices/rows contradict absence; explicit scoped emptiness and acc
  assert.equal(findingEvidenceIssue('The report contains 12 queries.',current),null);
 });
 
-for(const agentEngine of ['cheap','openai-sdk'] as const){
- test(`${agentEngine} challenges a false no-data answer and can recover using a fresh inspection`,async()=>{
+for(const agentEngine of ['cheap','openai-sdk'] as const) for(const interactionMode of ['browse','act','turbo'] as const){
+ test(`${agentEngine}/${interactionMode} challenges a false no-data answer and can recover using a fresh inspection`,async()=>{
   let calls=0;
   const state:PageState={...current,title:'Analytics',requiresHumanVerification:false,screenshotB64:'',elements:[],pageText:'Performance 12 queries',capturedAt:Date.now(),tabs:[{index:0,url:'https://other.test',title:'Other app',active:false},{index:1,url:current.url,title:'Analytics',active:true}]};
   let inspected:ViewInspection|undefined;
@@ -36,7 +67,7 @@ for(const agentEngine of ['cheap','openai-sdk'] as const){
    if(calls===2)assert.match(JSON.stringify(body),/Unverified conclusion|PREVIOUS ATTEMPT INCOMPLETE/);
    return new Response(JSON.stringify({id:`resp_${calls}`,object:'response',created_at:1,status:'completed',model:'gpt-6-luna',output,usage:{input_tokens:10,output_tokens:5,total_tokens:15}}),{headers:{'content-type':'application/json'}});
   };
-  const result=await new AgentOrchestrator({task:'Read the report queries',agentEngine,model:'gpt-6-luna',apiKey:'test-key',fetch,browser,maxSteps:6}).run();
+  const result=await new AgentOrchestrator({task:'Read the report queries',agentEngine,interactionMode,model:'gpt-6-luna',apiKey:'test-key',fetch,browser,maxSteps:6}).run();
   assert.equal(result.success,true,result.summary);assert.match(result.summary,/repair service/);assert.equal(calls,3);
  });
 }

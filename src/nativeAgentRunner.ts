@@ -2,6 +2,7 @@ import type {ReasoningEffort} from "./runtimeConfig";
 import OpenAI from "openai";
 import type { PageState } from "./browserController";
 import { redactSecrets } from "./security";
+import { CompletionRecovery } from "./completionRecovery";
 
 /**
  * Pure Node.js agent runner for Pilo (replaces @openai/agents SDK).
@@ -47,6 +48,7 @@ export interface RunNativeAgentOptions {
   onToolCall: (name: string, input: Record<string, unknown>) => Promise<NativeAgentToolResult>;
   onUsage?: (usage: { promptTokens: number; completionTokens: number; totalTokens: number; cachedTokens: number }) => void;
   checkPrematureFinish?: (text: string) => string | null | Promise<string | null>;
+  completionRecovery?: CompletionRecovery;
   getLatestObservationImage?: () => string | undefined;
   getLatestToolImages?: () => string[];
   getPlanCheckpoint?: () => string;
@@ -84,7 +86,7 @@ export function formatObservationForRunner(state: PageState | null, step: number
       const desc = el.elementType || el.role;
       const tag = desc ? `${el.tag}[${desc}]` : el.tag;
       const label = (el.text || "").slice(0, 80);
-      return `#${el.markId} ${tag} "${label}" @(${el.x},${el.y})`;
+      return `#${el.markId} ${tag} "${label}"${el.href?' href='+JSON.stringify(el.href):''}${typeof el.disabled==='boolean'?' disabled='+el.disabled:''} @(${el.x},${el.y})`;
     });
     lines.push(`Elements (${compactEls.length}):\n${compactEls.join(" | ")}`);
   }
@@ -349,7 +351,7 @@ async function runResponsesLoop(
 
   const tools = toResponsesTools(options.tools);
   const inputItems: Array<Record<string, unknown>> = [buildUserItem(options.initialUserPrompt, true)];
-  let prematureRetries = 0;
+  const recovery = options.completionRecovery ?? new CompletionRecovery();
   let turns = 0;
   let lastCallSig = "";
   let repeatSigCount = 0;
@@ -495,8 +497,9 @@ async function runResponsesLoop(
     if (options.checkPrematureFinish) {
       const premature = await options.checkPrematureFinish(finalOutput);
       if (premature) {
-        if (prematureRetries >= 2) return { success: false, summary: "The result could not be verified after two retries.", stepsTaken: getStepsTaken(), terminationReason: "unverified_result" };
-        prematureRetries += 1;
+        // Preserve actual tool history; discard this rejected answer and its reasoning items.
+        inputItems.splice(inputItems.length-output.length,output.length);
+        if (!recovery.retry()) return { success: false, summary: "Verification stopped after repeated unsupported conclusions. " + premature.split("\n")[0].slice(0,400), stepsTaken: getStepsTaken(), terminationReason: "unverified_result" };
         const latestObs = options.getLatestObservationText ? options.getLatestObservationText() : "";
         inputItems.push(buildUserItem(`[PREVIOUS ATTEMPT INCOMPLETE]:\n${premature}\n${latestObs}`, false));
         continue;
@@ -552,7 +555,7 @@ async function runChatCompletionsLoop(
     { role: "system", content: options.systemPrompt },
     buildUserMessage(options.initialUserPrompt, true)
   ];
-  let prematureRetries = 0;
+  const recovery = options.completionRecovery ?? new CompletionRecovery();
   let turns = 0;
   let lastCallSig = "";
   let repeatSigCount = 0;
@@ -686,8 +689,8 @@ async function runChatCompletionsLoop(
     if (options.checkPrematureFinish) {
       const premature = await options.checkPrematureFinish(finalOutput);
       if (premature) {
-        if (prematureRetries >= 2) return { success: false, summary: "The result could not be verified after two retries.", stepsTaken: getStepsTaken(), terminationReason: "unverified_result" };
-        prematureRetries += 1;
+        messages.pop();
+        if (!recovery.retry()) return { success: false, summary: "Verification stopped after repeated unsupported conclusions. " + premature.split("\n")[0].slice(0,400), stepsTaken: getStepsTaken(), terminationReason: "unverified_result" };
         const latestObs = options.getLatestObservationText ? options.getLatestObservationText() : "";
         messages.push(buildUserMessage(`[PREVIOUS ATTEMPT INCOMPLETE]:\n${premature}\n${latestObs}`, false));
         continue;

@@ -1,6 +1,7 @@
 /** Terminal transport uses the same queue, policies and scoped approvals as the UI. */
 export type TerminalEvent = Record<string, any>;
 export interface TerminalRun {
+  researchDerivation?:import("./researchDerivation").ResearchDerivationFiles;
   task: string;
   botName: string;
   profileId?: string;

@@ -40,3 +40,18 @@ describe("site adapters and trust helpers", () => {
     assert.match(guide, /Connect my Chrome/);
   });
 });
+
+it('Reddit research preserves exact author/date evidence and reports API failures as failures',async()=>{
+  const {redditSearch}=await import('./siteAdapters');
+  const previous=globalThis.fetch;
+  try {
+    globalThis.fetch=async()=>new Response(JSON.stringify({data:{children:[{data:{title:'Cleaning business website',subreddit:'smallbusiness',author:'Local-Trade',created_utc:1767225600,permalink:'/r/smallbusiness/comments/example/',selftext:'Need a simple enquiry site.',locked:true}}]}}),{status:200});
+    const result=await redditSearch({query:'cleaning website'});
+    assert.equal(result.ok,true);assert.match(result.message,/u\/Local-Trade/);
+    assert.match(result.message,/2026-01-01T00:00:00.000Z/);assert.match(result.message,/locked: true/);
+    assert.match(result.message,/https:\/\/www.reddit.com\/r\/smallbusiness\/comments\/example\//);
+    globalThis.fetch=async()=>new Response('Forbidden',{status:403});
+    const denied=await redditSearch({query:'cleaning website'});
+    assert.equal(denied.ok,false);assert.match(denied.message,/does not establish whether the browser is blocked/);
+  } finally {globalThis.fetch=previous;}
+});

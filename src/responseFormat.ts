@@ -1,7 +1,17 @@
 import { enrichShoppingSummary, looksLikeShoppingSummary } from "./shoppingReply";
 
+/** Normalize only an enclosing transport fence; never extract data from surrounding claims. */
+export function normalizeJsonCompletion(summary:string):string|undefined {
+  const trimmed=summary.trim();
+  const fenced=trimmed.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i);
+  const value=fenced?fenced[1].trim():trimmed;
+  try { JSON.parse(value); return value; } catch { return; }
+}
+
 export type ResponseFormat =
   | "default"
+  | "json"
+  | "csv"
   | "shopping"
   | "comparison"
   | "steps"
@@ -45,6 +55,8 @@ const FORMAT_SIGNALS: Array<{ format: ResponseFormat; pattern: RegExp }> = [
 export function inferResponseFormat(taskAndContext: string): ResponseFormat {
   const text = taskAndContext.trim();
   if (!text) return "default";
+  const explicit=text.match(/(?:^|[.!?;\n]\s*|\b(?:and|then)\s+)(?:please\s+)?(?:return|respond|reply|output|provide|give me)\s+(?:(?:with|in|as)\s+)?(?:(?:only|just|raw|valid|a|an)\s+)*(JSON|CSV)\b/i);
+  if(explicit&&!/\b(?:and|then)\s+(?:explain|describe)\b/i.test(text.slice((explicit.index||0)+explicit[0].length)))return explicit[1].toLowerCase() as "json"|"csv";
   for (const { format, pattern } of FORMAT_SIGNALS) {
     if (pattern.test(text)) return format;
   }
@@ -62,6 +74,10 @@ export function inferResponseFormatForFinish(task: string, summary: string): Res
 
 export function formatInstructionFor(format: ResponseFormat): string {
   switch (format) {
+    case "json":
+      return "ACTIVE FINISH FORMAT — explicit JSON: Return only the requested valid JSON value, preserving requested fields and types. No opening paragraph, Markdown fence, commentary or stock opener. Retrieve missing evidence rather than invent fields or values.";
+    case "csv":
+      return "ACTIVE FINISH FORMAT — explicit CSV: Return only the requested CSV, with the requested columns and valid quoting. No opening paragraph, Markdown fence or commentary.";
     case "shopping":
       return (
         "ACTIVE FINISH FORMAT — shopping: One opening sentence with the best verified match. " +
@@ -92,7 +108,7 @@ export function formatInstructionFor(format: ResponseFormat): string {
       );
     default:
       return (
-        "ACTIVE FINISH FORMAT — direct answer: One short lead paragraph with the outcome, then only the structure the ask needs " +
+        "ACTIVE FINISH FORMAT — direct answer: Honor the current user's requested format, ordering and detail. If unspecified, use one short lead paragraph with the outcome, then only the structure the ask needs " +
         "(list, table, or code), not a generic essay."
       );
   }

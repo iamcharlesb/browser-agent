@@ -22,6 +22,13 @@ export class RunSlots {
     if (!this.canStart(input)) throw new Error("A run is already in progress for this bot, the shared browser, or the configured execution capacity. Queue this request.");
     this.slots.set(id, { id, ...this.resource(input) });
   }
+  acquireBrowser(id:string):void {
+    const slot=this.slots.get(id);
+    if(!slot)throw new Error("This run no longer owns an execution slot.");
+    if(slot.browser)return;
+    if(this.browserRunId)throw new Error("The shared browser is in use by another run. Continue independent work or retry after it finishes.");
+    slot.browser=true;
+  }
   release(id: string): void { this.slots.delete(id); }
   list(): RunSlot[] { return [...this.slots.values()]; }
   get size(): number { return this.slots.size; }

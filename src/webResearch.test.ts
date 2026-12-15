@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchUrlText, hostedSearchConfig, htmlToText, pageImageCandidates } from "./webResearch";
+import { fetchUrlText, hostedSearchConfig, htmlToText, pageImageCandidates, pageLinkCandidates, researchBatch, pageReadRecovery } from "./webResearch";
+
+test("footer profile links survive text stripping without invented or executable destinations", () => {
+  const html=`<nav><a href="/about">About</a></nav><footer><a href="https://www.instagram.com/example_plumber/?hl=en" aria-label="Instagram"><svg></svg></a>
+    <a href="/contact?x=1&amp;y=2">Contact &amp; hours</a><a href="javascript:alert(1)">bad</a>
+    <a href="https://user:pass@example.test/private">private</a></footer><script>const a='<a href="https://fake.test/">fake</a>';</script>`;
+  assert.doesNotMatch(htmlToText(html).text,/example_plumber/);
+  assert.deepEqual(pageLinkCandidates(html,"https://business.test/"),[
+    {label:"Instagram",url:"https://www.instagram.com/example_plumber/?hl=en"},
+    {label:"About",url:"https://business.test/about"},{label:"Contact & hours",url:"https://business.test/contact?x=1&y=2"}
+  ]);
+});
+
+test("research batches preserve ordered successes and failures and honor cancellation",async()=>{
+  assert.match(await researchBatch(['one','two','one'],async item=>{if(item==='two')throw Error('HTTP 403');return 'Source: https://business.test/';}),/Item 1: one[\s\S]*Source:[\s\S]*Item 2: two\nFAILED: HTTP 403/);
+  await assert.rejects(researchBatch([],async()=>''),/Provide between/);
+  const large=await researchBatch(['large','small'],async item=>item==='large'?'x'.repeat(50000):'Source: https://small.test/');
+  assert.ok(large.length<24000);assert.match(large,/Item 2: small\nSource: https:\/\/small.test\//);
+  const full=await researchBatch(Array.from({length:8},(_,i)=>String(i)+'x'.repeat(2000)),async()=> 'y'.repeat(50000));
+  assert.ok(full.length<=24000);assert.match(full,/Item 8:/);
+  const abort=new AbortController();abort.abort();
+  await assert.rejects(researchBatch(['one'],async()=>'',abort.signal),/abort/i);
+});
 
 test("photo pages retain actual image URLs, including lazy images and social previews", () => {
   const html = `<meta property="og:image" content="https://cdn.example.test/hero.jpg?w=1600&amp;fit=crop">
@@ -33,4 +55,14 @@ test("hosted search is skipped when the scrape backend is configured", () => {
   process.env.BROWSER_AGENT_SEARCH_BACKEND = "scrape";
   try { assert.equal(hostedSearchConfig(), null); }
   finally { if (previous === undefined) delete process.env.BROWSER_AGENT_SEARCH_BACKEND; else process.env.BROWSER_AGENT_SEARCH_BACKEND = previous; }
+});
+
+
+test('sparse redirected page reads expose a bounded generic recovery route without claiming it as evidence',()=>{
+ const result=pageReadRecovery('Log in Community Rules','https://public.test/docs/policy/rules/?view=current#section','https://public.test/mod/policy/rules/');
+ assert.match(result,/Extraction quality: sparse/);assert.match(result,/redirected to https:\/\/public.test\/mod\/policy\/rules\//);
+ assert.match(result,/Possible parent page to inspect: https:\/\/public.test\/docs\/policy\//);
+ assert.match(result,/not fetched or verified/);assert.doesNotMatch(result,/view=current|#section/);
+ assert.equal(pageReadRecovery('Useful source text '.repeat(40),'https://public.test/docs/','https://public.test/docs/'),'');
+ assert.doesNotMatch(pageReadRecovery('Brief','https://user:secret@public.test/private/','https://public.test/'),/Possible parent/);
 });

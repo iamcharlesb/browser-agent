@@ -3,8 +3,12 @@ export interface ViewInspection {
   url: string; stateHash: string; scope: string; scopeFound: boolean;
   optionCount: number; rowCount: number; examples: string[]; contexts: string[];
   emptyIndicator: string; accessDeniedIndicator: string; text: string;
+  controls?: string[];
 }
 export function isAbsenceClaim(text: string): boolean {
+  // Authentication is an access claim too. Page type or missing controls do not establish it.
+  const currentClaim = text.replace(/\b(?:not|never) (?:currently )?(?:logged|signed)\s*out\b/gi, "");
+  if (/\b(?:not (?:currently )?(?:logged|signed)\s*in(?:to)?|(?:logged|signed)\s*out|(?:requires?|need(?:s)?) (?:you |me |us )?to (?:log|sign)\s*in)\b/i.test(currentClaim)) return true;
   return /\b(?:no (?:accessible |available |verified |matching )?(?:propert(?:y|ies)|accounts?|records?|results?|data|items?|orders?|queries|query|keywords?|options?|entries|entry|reports?)|(?:there (?:are|is)|selector (?:is|was)|list (?:is|was)|picker (?:is|was)).{0,35}\bempty|(?:cannot|can['’]?t|unable to|not able to|could(?:n['’]?t| not)) (?:find|access|see|locate)|(?:owner|admin).{0,40}(?:grant|give).{0,20}access|(?:no|missing|without|do not have|don['’]?t have) (?:the )?(?:permission|access))\b/i.test(text) || /\bthere (?:are|is) (?:no|not any)\b/i.test(text);
 }
 export function findingEvidenceIssue(summary: string, current: {url:string;stateHash:string;accessDenied?:boolean}|null, evidence?: ViewInspection): string | null {
