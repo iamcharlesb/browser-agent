@@ -5522,6 +5522,14 @@ body {
 .run-plan .completed { color:#13804b; }
 .run-plan .in_progress { color:#215eba; }
 .run-plan .blocked { color:#a4430c; }
+#sidebar-budget { flex:none; display:grid; gap:7px; width:100%; margin:8px 0; padding:10px; border:1px solid var(--codex-border); border-radius:10px; background:transparent; color:var(--codex-ink); text-align:left; cursor:pointer; font-size:12px; }
+#sidebar-budget:hover { background:var(--codex-pill-hover); }
+#sidebar-budget:focus-visible { outline:2px solid var(--blue); }
+.budget-heading { display:flex; justify-content:space-between; gap:8px; font-weight:600; }
+#sidebar-budget-detail { color:var(--codex-muted); font-size:11px; line-height:1.4; }
+#sidebar-budget-meter { width:100%; height:6px; accent-color:var(--blue); }
+#sidebar-budget-meter[hidden] { display:none; }
+#app.sidebar-collapsed #sidebar-budget { display:none; }
 /* Pinned shortcuts stay available while conversations scroll. */
 #sidebar-actions {
   flex:none; display:flex; align-items:center; justify-content:space-between; gap:3px;
@@ -5692,6 +5700,11 @@ body {
       </section>
     </div>
 
+    <button id="sidebar-budget" type="button" title="View tracked model usage">
+      <span class="budget-heading">Model budget <span id="sidebar-budget-spend">Loading…</span></span>
+      <progress id="sidebar-budget-meter" max="100" value="0" aria-label="Estimated tracked budget used" hidden></progress>
+      <span id="sidebar-budget-detail">All tracked usage · estimate only</span>
+    </button>
     <nav id="sidebar-actions" aria-label="Workspace shortcuts">
         <button class="icon-button" id="sidebar-plus" aria-label="New bot" title="Create new bot">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
@@ -13046,21 +13059,38 @@ body {
     fetch("/api/usage")
       .then(readResponse)
       .then(function(data) {
+        var budget = data.budget || {
+          estimateComplete: !(data.byModel || []).some(function(row) { return row.totalTokens > 0 && row.estimatedCostUsd == null; }),
+          unpricedTokens: (data.byModel || []).reduce(function(n,row) { return n + (row.estimatedCostUsd == null ? row.totalTokens : 0); },0)
+        };
+        var incomplete = budget.estimateComplete === false;
+        var spend = (incomplete ? "≥ " : "~") + formatCost(data.totalEstimatedCostUsd);
+        var budgetLabel = document.getElementById("sidebar-budget-spend");
+        budgetLabel.textContent = incomplete && !data.totalEstimatedCostUsd ? "Rate unset" : spend;
+        var detail = formatTokens(data.totalTokens) + " tokens · all tracked usage";
+        if (incomplete) detail += " · pricing missing for " + formatTokens(budget.unpricedTokens) + " tokens";
+        else if (budget.limitUsd != null) detail += " · " + formatCost(budget.remainingUsd) + " remaining of " + formatCost(budget.limitUsd);
+        else detail += " · budget not configured";
+        document.getElementById("sidebar-budget-detail").textContent = detail;
+        var meter = document.getElementById("sidebar-budget-meter");
+        meter.hidden = budget.usedPercent == null;
+        meter.value = budget.usedPercent || 0;
+        document.getElementById("sidebar-budget").title = detail + ". Estimate only; does not stop runs or represent your provider balance.";
         var costChip = document.getElementById("header-cost-chip");
         if (costChip) {
           var hasTokens = (data.totalTokens || 0) > 0;
           var hasCost = (data.totalEstimatedCostUsd || 0) > 0;
           costChip.textContent = hasCost
-            ? "~" + formatCost(data.totalEstimatedCostUsd)
+            ? spend
             : hasTokens
-              ? formatTokens(data.totalTokens) + " tok · rate unset"
+              ? (incomplete ? formatTokens(data.totalTokens) + " tok · rate unset" : spend)
               : "~$0.00";
-          costChip.title = "Approximate tracked model spend: " + formatCost(data.totalEstimatedCostUsd) + " across " + formatTokens(data.totalTokens) + " tokens. Actual provider billing may differ.";
+          costChip.title = (incomplete ? "Incomplete estimate; known-price subtotal: " : "Approximate tracked model spend: ") + formatCost(data.totalEstimatedCostUsd) + " across " + formatTokens(data.totalTokens) + " tokens. Actual provider billing may differ.";
           costChip.setAttribute("aria-label", "Approximate model spend " + costChip.textContent);
         }
         summaryEl.innerHTML =
           "<strong>" + formatTokens(data.totalTokens) + "</strong> tokens total &middot; approx. " +
-          "<strong>" + formatCost(data.totalEstimatedCostUsd) + "</strong> spent";
+          "<strong>" + (incomplete ? "Incomplete estimate: " : "") + spend + "</strong> spent. All tracked usage; estimate only.";
         bodyEl.innerHTML = "";
         if (!data.byModel.length) {
           bodyEl.innerHTML = '<tr><td colspan="5" style="padding:6px;color:var(--muted);">No usage recorded yet.</td></tr>';
@@ -13080,6 +13110,9 @@ body {
       })
       .catch(function() {
         summaryEl.textContent = "Couldn't load usage data.";
+        document.getElementById("sidebar-budget-spend").textContent = "Unavailable";
+        document.getElementById("sidebar-budget-detail").textContent = "Could not refresh usage";
+        document.getElementById("sidebar-budget-meter").hidden = true;
       });
   }
   function loadBotMemory() {
@@ -13213,6 +13246,12 @@ body {
           : "Claude CLI: not detected — install Claude Code and ensure <code>claude</code> is on PATH (or set <code>CLAUDE_CLI_PATH</code>).";
       })
       .catch(function() {});
+  };
+  document.getElementById("sidebar-budget").onclick = function() {
+    document.getElementById("header-settings-btn").click();
+    var details = document.getElementById("usage-summary").closest("details");
+    if (details) details.open = true;
+    document.getElementById("usage-summary").scrollIntoView({block:"center"});
   };
   document.getElementById("header-cost-chip").onclick = function() {
     loadUsage();

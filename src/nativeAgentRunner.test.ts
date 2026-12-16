@@ -319,3 +319,74 @@ for (const useResponses of [true, false]) {
     });
   }
 }
+
+test("nativeAgentRunner enforces maxContextChars in Chat Completions without breaking tool pairing", async () => {
+  const sentMessagesByTurn: Array<Array<{ role: string; tool_call_id?: string; tool_calls?: Array<{ id: string }> }>> = [];
+  let turn = 0;
+  const client = new OpenAI({
+    apiKey: "local-ollama",
+    baseURL: "http://127.0.0.1:11434/v1",
+    fetch: async (_url, init) => {
+      turn += 1;
+      const body = JSON.parse(String(init?.body));
+      sentMessagesByTurn.push(body.messages);
+      const isFinal = turn === 5;
+      const payload = isFinal
+        ? {
+            id: `chatcmpl_${turn}`,
+            object: "chat.completion",
+            created: turn,
+            model: "pilo-qwen3.5-4b",
+            choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Done within budget." } }]
+          }
+        : {
+            id: `chatcmpl_${turn}`,
+            object: "chat.completion",
+            created: turn,
+            model: "pilo-qwen3.5-4b",
+            choices: [
+              {
+                index: 0,
+                finish_reason: "tool_calls",
+                message: {
+                  role: "assistant",
+                  content: null,
+                  tool_calls: [{ id: `call_${turn}`, type: "function", function: { name: "navigate", arguments: JSON.stringify({ step: turn }) } }]
+                }
+              }
+            ]
+          };
+      return new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } });
+    }
+  });
+
+  const outcome = await runWithNativeAgentRunner({
+    botName: "Pilo",
+    systemPrompt: "Stay within context budget.",
+    initialUserPrompt: "Navigate and inspect.",
+    model: "pilo-qwen3.5-4b",
+    apiKey: "local-ollama",
+    useResponses: false,
+    openAIClient: client,
+    maxSteps: 6,
+    maxContextChars: 2400,
+    tools: [{ type: "function", function: { name: "navigate", description: "Navigate", parameters: { type: "object", properties: {} } } }],
+    shouldAbort: () => false,
+    onToolCall: async (_name, input) => ({ output: `step-${input.step}-` + "x".repeat(1400) })
+  });
+
+  assert.equal(outcome.success, true);
+  assert.equal(outcome.summary, "Done within budget.");
+  const finalSent = sentMessagesByTurn.at(-1)!;
+  assert.equal(finalSent[0].role, "system");
+  assert.equal(finalSent[1].role, "user");
+  // Earlier rounds must have been evicted to stay near budget, while keeping valid assistant->tool pairing.
+  assert.ok(finalSent.length < 10, `expected old rounds to be evicted, got ${finalSent.length} messages`);
+  for (let i = 0; i < finalSent.length; i++) {
+    if (finalSent[i].role === "tool") {
+      const prev = finalSent[i - 1];
+      assert.equal(prev?.role, "assistant");
+      assert.ok(prev.tool_calls?.some((c) => c.id === finalSent[i].tool_call_id));
+    }
+  }
+});

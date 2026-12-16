@@ -254,3 +254,33 @@ test('uncertain dispatched follows consume the requested attempt cap; read-only 
  const results=await Promise.all([concurrent.gateBrowserAction('click_element',{target:'Follow',effect:'outward'}),concurrent.gateBrowserAction('click_element',{target:'Follow',effect:'outward'})]);
  assert.equal(results.filter(result=>result===null).length,1);assert.equal(concurrent.followAttempts,1);
 });
+
+test('Instagram CSV filenames disambiguate bare username columns without truncating valid handles',()=>{
+ const csv='username,source_url\nlong_instagram_business_name,https://business.test/\n';
+ assert.equal(collectionReceipt(csv,'bay-area-instagram-handles.csv')?.count,1);
+});
+
+test('completion audits a collection CSV saved outside structured tool receipts',async()=>{
+ const {mkdir,writeFile,rm}=await import('node:fs/promises');
+ const {join}=await import('node:path');const {randomUUID}=await import('node:crypto');
+ const {WORKSPACE_ROOT}=await import('./agentTools');const {AgentOrchestrator}=await import('./promptLoop');
+ const folder='artifacts/collection-audit-'+randomUUID(),relative=folder+'/instagram.csv';
+ await mkdir(join(WORKSPACE_ROOT,folder),{recursive:true});
+ try {
+  await writeFile(join(WORKSPACE_ROOT,relative),'handle,source\n@local_one,https://one.test/\n@local_two,https://two.test/\n');
+  const agent:any=new AgentOrchestrator({task:'Find 2 Instagram handles',model:'local-engine',browser:{isStarted:false} as any});
+  agent.executionPlan.update([{id:'research',action:'Find accounts',status:'completed',evidence:'Saved CSV'}]);
+  assert.equal(await agent.reviewCompletion('Saved to `'+relative+'`.',null),null);
+  assert.match(agent.researchProgress.checkpoint(),/2\/2/);
+  await writeFile(join(WORKSPACE_ROOT,relative),'handle,source\n');
+  assert.match(await agent.reviewCompletion('Saved to `'+relative+'`.',null),/0\/2/);
+ }finally{await rm(join(WORKSPACE_ROOT,folder),{recursive:true,force:true});}
+});
+
+for(const engine of ['cheap','openai-sdk'] as const)test(`${engine} stops identical incomplete collection claims before exhausting the run`,async()=>{
+ const {AgentOrchestrator}=await import('./promptLoop');let calls=0;
+ const fetch=async()=>{calls++;return new Response(JSON.stringify({id:'response_'+calls,object:'response',created_at:1,status:'completed',model:'gpt-6-luna',output:[{type:'function_call',id:'fc_'+calls,call_id:'call_'+calls,name:'finish_task',arguments:JSON.stringify({summary:'Found and saved ten handles.'})}],usage:{input_tokens:10,output_tokens:10,total_tokens:20}}),{headers:{'content-type':'application/json'}});};
+ const agent=new AgentOrchestrator({task:'Find 10 Instagram handles',model:'gpt-6-luna',apiKey:'test-key',browser:{isStarted:false} as any,fetch,agentEngine:engine,allowBrowserTools:false,maxSteps:20});
+ const result=await agent.run();assert.equal(result.success,false);assert.ok(calls<=5,'must stop repeated rejected claims');
+ assert.match(result.summary,/incomplete|without verified progress/i);
+});

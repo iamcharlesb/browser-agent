@@ -165,6 +165,7 @@ export function extractInteractiveElements(selector: string): RawElement[] {
     el.setAttribute("data-pilo-target", targetId);
     results.push({
       targetId,
+      profileHeader: Boolean(el.closest("main header, [role=main] header") && el.matches('button, [role="button"]')),
       tag: tagLower,
       domIndex,
       elementType: editable ? "contenteditable" : el.getAttribute("type") || "",
@@ -611,6 +612,7 @@ async function pickEmbeddedLivePage(
 export interface InteractiveElement {
   href?: string;
   disabled?: boolean;
+  profileHeader?: boolean;
   targetId?: string;
   domIndex?: number;
   markId: number;
@@ -648,6 +650,7 @@ export interface BrowserTabInfo {
 interface RawElement {
   href?: string;
   disabled?: boolean;
+  profileHeader?: boolean;
   targetId?: string;
   domIndex?: number;
   tag?: string;
@@ -1406,6 +1409,30 @@ export class BrowserController {
     await this.waitForIdle(undefined, 160);
   }
 
+  /** Bind a follow to the observed profile header, even if approval took a while. */
+  async followInstagramProfile(markId: number, handle: string): Promise<"Following" | "Requested"> {
+    const page = await this.ensureActivePage();
+    const mark = this.getElementByMark(markId);
+    const sameProfile = () => {
+      const url = new URL(page.url());
+      return ["https://www.instagram.com", "https://instagram.com"].includes(url.origin) &&
+        url.pathname.toLowerCase().replace(/\/$/, "") === "/" + handle;
+    };
+    if (!sameProfile() || !mark?.targetId || mark.text !== "Follow" || mark.disabled)
+      throw new BrowserActionError("Profile or Follow control changed.");
+    const header = page.locator("main header, [role=main] header");
+    const button = header.getByRole("button", {name:"Follow", exact:true})
+      .and(page.locator(`[data-pilo-target="${mark.targetId}"]`));
+    if (await button.count() !== 1 || !sameProfile()) throw new BrowserActionError("Refresh the profile and use its own Follow button.");
+    await button.click({timeout:this.config.actionTimeoutMs});
+    const status = header.getByRole("button", {name:/^(Following|Requested)$/});
+    await status.waitFor({state:"visible", timeout:this.config.actionTimeoutMs});
+    const label = (await status.innerText()).trim();
+    if (!sameProfile() || (label !== "Following" && label !== "Requested"))
+      throw new BrowserActionError("Could not verify the profile status.");
+    return label;
+  }
+
   async clickMark(markId: number): Promise<InteractiveElement> {
     await this.ensureActivePage();
     const el = this.getElementByMark(markId);
@@ -1846,6 +1873,7 @@ export class BrowserController {
     const elements: InteractiveElement[] = limited.map((item, index) => ({
       markId: index + 1,
       targetId: item.targetId,
+      ...(item.profileHeader ? {profileHeader:true} : {}),
       domIndex: item.domIndex,
       tag: String(item.tag ?? ""),
       role: String(item.role ?? ""),

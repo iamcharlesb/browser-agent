@@ -1,6 +1,8 @@
-import type {ReasoningEffort} from "./runtimeConfig";
+import { retainToolRounds, focusedPageText } from "./requestContext";
+import { envInteger, type ReasoningEffort } from "./runtimeConfig";
 import OpenAI from "openai";
 import type { PageState } from "./browserController";
+import { contextCharacters, type ContextMessage } from "./contextBudget";
 import { redactSecrets } from "./security";
 import { CompletionRecovery } from "./completionRecovery";
 
@@ -38,6 +40,7 @@ export interface RunNativeAgentOptions {
   useResponses: boolean;
   openAIClient?: OpenAI;
   maxSteps: number;
+  maxContextChars?: number;
   reasoningEffort?:ReasoningEffort;
   tools: OpenAI.Chat.Completions.ChatCompletionTool[];
   shouldAbort: () => boolean;
@@ -46,6 +49,7 @@ export interface RunNativeAgentOptions {
   /** Browser snapshots default to low detail; "high" is reserved for verifying visual claims. */
   snapshotDetail?: () => "low" | "high";
   onToolCall: (name: string, input: Record<string, unknown>) => Promise<NativeAgentToolResult>;
+  onRequestContext?: (size: {messageCharacters:number;toolSchemaCharacters:number;toolCount:number;removedMessages:number}) => void;
   onUsage?: (usage: { promptTokens: number; completionTokens: number; totalTokens: number; cachedTokens: number }) => void;
   checkPrematureFinish?: (text: string) => string | null | Promise<string | null>;
   completionRecovery?: CompletionRecovery;
@@ -67,7 +71,7 @@ export interface NativeAgentRunOutcome {
   };
 }
 
-export function formatObservationForRunner(state: PageState | null, step: number): string {
+export function formatObservationForRunner(state: PageState | null, step: number, query = ""): string {
   if (!state) return "";
   const lines: string[] = [`[Live Browser Observation — Step ${step} | URL: ${state.url} | Title: "${state.title}"]`];
   if (state.tabs?.length) {
@@ -78,7 +82,7 @@ export function formatObservationForRunner(state: PageState | null, step: number
     );
   }
   if (state.pageText) {
-    const trimmedText = state.pageText.length > 4500 ? `${state.pageText.slice(0, 4500)}\n[page text truncated]` : state.pageText;
+    const trimmedText = focusedPageText(state.pageText,query,envInteger("BROWSER_AGENT_OBSERVATION_CHARS",3000,500,20000));
     lines.push(`Text:\n${trimmedText}`);
   }
   if (state.elements.length > 0) {
@@ -176,33 +180,69 @@ function compactStaleResponsesOutputs(items: Array<Record<string, unknown>>, kee
   }
 }
 
-function compactStaleChatToolMessages(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], keepRecent = 4): void {
-  const toolIndices: number[] = [];
-  const visualIndices: number[] = [];
-  for (let i = 0; i < messages.length; i++) {
-    if (messages[i]?.role === "tool") toolIndices.push(i);
-    if (
-      i > 1 &&
-      messages[i]?.role === "user" &&
-      Array.isArray(messages[i]?.content) &&
-      (messages[i].content as Array<{ type?: string }>).some((part) => part?.type === "image_url")
-    ) {
-      visualIndices.push(i);
+function compactStaleChatToolMessages(
+  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+  keepRecent = 4,
+  maxContextChars?: number
+): void {
+  const compactToolsAndVisuals = (keepTools: number, keepVisuals: number): void => {
+    const toolIndices: number[] = [];
+    const visualIndices: number[] = [];
+    for (let i = 0; i < messages.length; i++) {
+      if (messages[i]?.role === "tool") toolIndices.push(i);
+      if (
+        i > 1 &&
+        messages[i]?.role === "user" &&
+        Array.isArray(messages[i]?.content) &&
+        (messages[i].content as Array<{ type?: string }>).some((part) => part?.type === "image_url")
+      ) {
+        visualIndices.push(i);
+      }
     }
-  }
-  const compactCount = Math.max(0, toolIndices.length - keepRecent);
-  for (let k = 0; k < compactCount; k++) {
-    const msg = messages[toolIndices[k]];
-    if (msg.role === "tool" && typeof msg.content === "string" && msg.content.length > COMPACT_TOOL_OUTPUT_THRESHOLD && !msg.content.startsWith("[earlier tool output compacted")) {
-      msg.content = `[earlier tool output compacted (${msg.content.length} chars)]\n${msg.content.slice(0, COMPACT_TOOL_OUTPUT_KEEP)}…`;
+    const compactCount = Math.max(0, toolIndices.length - keepTools);
+    for (let k = 0; k < compactCount; k++) {
+      const msg = messages[toolIndices[k]];
+      if (msg.role === "tool" && typeof msg.content === "string" && msg.content.length > COMPACT_TOOL_OUTPUT_THRESHOLD && !msg.content.startsWith("[earlier tool output compacted")) {
+        msg.content = `[earlier tool output compacted (${msg.content.length} chars)]\n${msg.content.slice(0, COMPACT_TOOL_OUTPUT_KEEP)}…`;
+      }
     }
+    const pruneVisualCount = Math.max(0, visualIndices.length - keepVisuals);
+    for (let k = 0; k < pruneVisualCount; k++) {
+      messages[visualIndices[k]] = {
+        role: "user",
+        content: "[earlier visual evidence compacted to save context]"
+      };
+    }
+  };
+
+  compactToolsAndVisuals(keepRecent, 2);
+  if (!maxContextChars || maxContextChars < 1) return;
+  if (contextCharacters(messages as ContextMessage[]) <= maxContextChars) return;
+
+  // Tighten tool and visual retention before evicting complete rounds.
+  compactToolsAndVisuals(Math.min(keepRecent, 2), 1);
+  if (contextCharacters(messages as ContextMessage[]) <= maxContextChars) return;
+
+  // Evict oldest complete (assistant + tool* + user*) rounds after messages[1], keeping at least the latest round.
+  while (contextCharacters(messages as ContextMessage[]) > maxContextChars) {
+    const roundStarts: number[] = [];
+    for (let i = 2; i < messages.length; i++) {
+      if (messages[i]?.role === "assistant") roundStarts.push(i);
+    }
+    if (roundStarts.length <= 1) break;
+    const removeStart = roundStarts[0];
+    const removeEnd = roundStarts[1];
+    messages.splice(removeStart, removeEnd - removeStart);
   }
-  const pruneVisualCount = Math.max(0, visualIndices.length - 2);
-  for (let k = 0; k < pruneVisualCount; k++) {
-    messages[visualIndices[k]] = {
-      role: "user",
-      content: "[earlier visual evidence compacted to save context]"
-    };
+
+  // If still over budget, trim oversized surviving tool outputs to fit.
+  if (contextCharacters(messages as ContextMessage[]) > maxContextChars) {
+    for (let i = 2; i < messages.length && contextCharacters(messages as ContextMessage[]) > maxContextChars; i++) {
+      const msg = messages[i];
+      if (msg?.role === "tool" && typeof msg.content === "string" && msg.content.length > COMPACT_TOOL_OUTPUT_KEEP + 80) {
+        msg.content = `[tool output trimmed to fit context budget (${msg.content.length} chars)]\n${msg.content.slice(0, COMPACT_TOOL_OUTPUT_KEEP)}…`;
+      }
+    }
   }
 }
 
@@ -371,9 +411,11 @@ async function runResponsesLoop(
       };
     }
     turns += 1;
+    const retained = retainToolRounds(inputItems,envInteger("BROWSER_AGENT_CONTEXT_KEEP_TURNS",2,1,20));
     compactStaleResponsesOutputs(inputItems);
     const checkpoint = options.getPlanCheckpoint?.();
 
+    options.onRequestContext?.({messageCharacters:contextCharacters(inputItems)+options.systemPrompt.length+(checkpoint?.length||0),toolSchemaCharacters:JSON.stringify(tools).length,toolCount:tools.length,removedMessages:retained.removedMessages});
     const response = (await (client as any).responses.create(
       {
         model: options.model,
@@ -575,9 +617,12 @@ async function runChatCompletionsLoop(
       };
     }
     turns += 1;
-    compactStaleChatToolMessages(messages);
+    const maxContextChars = options.maxContextChars ?? envInteger("BROWSER_AGENT_CONTEXT_CHARS", 64000);
+    const retained = retainToolRounds(messages as ContextMessage[],envInteger("BROWSER_AGENT_CONTEXT_KEEP_TURNS",2,1,20));
+    compactStaleChatToolMessages(messages, 4, maxContextChars);
     const checkpoint = options.getPlanCheckpoint?.();
 
+    options.onRequestContext?.({messageCharacters:contextCharacters(messages as ContextMessage[])+(checkpoint?.length||0),toolSchemaCharacters:JSON.stringify(options.tools).length,toolCount:options.tools.length,removedMessages:retained.removedMessages});
     const completion = await client.chat.completions.create(
       {
         model: options.model,

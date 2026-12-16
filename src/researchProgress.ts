@@ -46,7 +46,7 @@ export function collectionReceipt(content: string, path: string): CollectionRece
       return host==='reddit.com'&&/^\/user\//i.test(url.pathname)?['reddit']:host==='instagram.com'&&/^\/[^/]+\/?$/.test(url.pathname)?['instagram']:[];
     }catch{return [];}
   }));
-  const reddit=!/instagram/i.test(headers[keyIndex]) && (profilePlatform.includes('reddit') || !profilePlatform.includes('instagram')&&(/reddit|username/i.test(headers[keyIndex]) || rows.some(row=>/^u\//i.test(row[keyIndex]?.trim()||''))));
+  const reddit=!/instagram/i.test(headers[keyIndex]+' '+path) && (profilePlatform.includes('reddit') || !profilePlatform.includes('instagram')&&(/reddit|username/i.test(headers[keyIndex]) || rows.some(row=>/^u\//i.test(row[keyIndex]?.trim()||''))));
   const followLog=headers.some(value=>/^observed[_ ]outcome$/i.test(value.trim()));
   const hasSource=(row:string[])=>sourceIndices.some(index=>webUrl(row[index]||'') || followLog&&/^artifacts\/[a-z0-9_./-]+\.csv$/i.test((row[index]||'').trim())&&!row[index].split('/').includes('..'));
   const seen=new Set<string>();let count=0,duplicates=0,missingSources=0;
@@ -132,6 +132,9 @@ export class ResearchProgress {
     this.discoveryCalls+=weight;return null;
   }
   best():CollectionReceipt|undefined{return [...this.receipts.values()].filter(receipt=>receipt.kind!=='follow-log').sort((a,b)=>b.count-a.count)[0];}
+  progressKey():string {
+    return JSON.stringify([this.best()?.count || 0, this.followCount()]);
+  }
   checkpoint():string {
     if(!this.target && this.followTarget) {
       if(this.additionalFollows) return this.followBaseline===undefined

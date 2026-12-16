@@ -7,7 +7,7 @@ export const IN_APP_BROWSER_REQUEST = /\b(?:(?:in[ -]?app|in[ -]?built|built[ -]
 export const BROWSER_OPT_OUT = /\b(?:no\s+(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome)|(?:don['’]t|do not|never)\s+(?:open|use|launch|access|control)\s+(?:(?:the|my|your)\s+)?(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome))\b/i;
 
 export const RECHECK_REQUEST = /^(?:please\s+)?(?:reaso?n again|think again|reconsider|double[- ]check)(?: please)?[.!? ]*$/i;
-export const BROWSER_CONTINUATION = /^(?:yes(?: sir)?|yep|yeah|sure|please|ok(?:ay)?|continue|proceed|go ahead|do it|open it|check it|play it|take over|try again|retry|check again|check now|look now|inspect now|now|can you try again)[.!? ]*$/i;
+export const BROWSER_CONTINUATION = /^(?:yes(?: sir|,? (?:pls|please))?|yep|yeah|sure|please|ok(?:ay)?|continue|proceed|go ahead|do it|open it|check it|play it|take over|try again|retry|check again|check now|look now|inspect now|now|can you try again)[.!? ]*$/i;
 
 export function currentBrowserRequest(task: string): string {
   const marker = "User request:";

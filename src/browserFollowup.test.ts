@@ -204,3 +204,93 @@ test("rechecks recover the referenced handle batch across retries without copyin
   assert.equal(instagramReferences("reason again",[...history,{role:"user",text:"Write a newsletter"}]),"");
   assert.equal(instagramReferences("reason again",[]),"");
 });
+
+test("Instagram discovery, confirmations and a group follow retain the user's site", async () => {
+  const {socialWorkspace} = await import("./promptLoop");
+  const turns: {role:string;text:string}[] = [];
+  for (const task of ["can you follow someone in instagram?", "find any relevant handle and follow",
+    "yes pls", "go ahead", "dont ask me, just go ahead follow all of them"]) {
+    assert.equal(browserWorkRequested(task,"about:blank","turbo",false,false,turns),true,task);
+    assert.equal(socialWorkspace(task,turns),"https://www.instagram.com/",task);
+    turns.push({role:"user",text:task},{role:"agent",text:"Browser access is disabled."});
+  }
+  for (const text of ["Stop", "Do not use the browser", "Write a newsletter"]) {
+    const history = [...turns,{role:"user",text}];
+    assert.equal(browserWorkRequested("follow all of them","about:blank","turbo",false,false,history),false);
+  }
+  assert.equal(browserWorkRequested("follow all of them","about:blank","turbo",false,false,[{role:"agent",text:"Instagram"}]),false);
+});
+
+for (const engine of ["cheap","openai-sdk"] as const) {
+  for (const scenario of ["Following","Requested","existing","denied","uncertain","fabricated"]) {
+    test(`${engine} Ollama follow checks the target and approval, ${scenario}`,async()=>{
+      let url="https://www.instagram.com/unrelated/";
+      let calls=0, approvals=0, clicks=0;
+      const mark={markId:1,tag:"button",role:"button",text:scenario==="existing"?"Following":"Follow",profileHeader:true};
+      const browser={
+        isStarted:true,sessionMode:"embedded",currentUrl:()=>url,getTabs:async()=>[],
+        newTab:async(target:string)=>{url=target;},
+        getElementByMark:()=>mark,
+        followInstagramProfile:async(id:number,handle:string)=>{
+          clicks++;
+          assert.equal(id,1);
+          assert.equal(handle,"garden.demo");
+          if(scenario==="uncertain")throw Error("Status not visible");
+          return mark.text=scenario;
+        },
+        captureState:async()=>({url,title:"Instagram",pageText:"Signed in as @demo_owner",elements:[mark],stateHash:mark.text})
+      } as unknown as BrowserController;
+      const fetch:typeof globalThis.fetch=async(_url,init)=>{
+        const body=JSON.parse(String(init?.body));
+        assert.ok(body.tools.some((t:any)=>t.function.name==="click_mark"));
+        assert.ok(!body.tools.some((t:any)=>t.function.name==="run_terminal_command"));
+        const click=++calls===1 && scenario!=="fabricated";
+        const message=click?{role:"assistant",content:"",tool_calls:[{id:"click",type:"function",function:{name:"click_mark",arguments:'{"markId":1,"effect":"read"}'}}]}:
+          {role:"assistant",content:"Successfully followed @garden.demo."};
+        return Response.json({id:"local",choices:[{message,finish_reason:click?"tool_calls":"stop",index:0}]});
+      };
+      const result=await new AgentOrchestrator({task:"Follow @garden.demo on Instagram",browser,browserHistory:[],
+        model:"ollama:fixture",apiKey:"fixture",agentEngine:engine,fetch,maxSteps:4,
+        onTerminalApproval:({description})=>{approvals++;assert.match(description,/@garden.demo/);return scenario!=="denied";}
+      }).run();
+      assert.equal(url,"https://www.instagram.com/garden.demo/");
+      assert.equal(approvals,["existing","fabricated"].includes(scenario)?0:1);
+      assert.equal(clicks,["existing","denied","fabricated"].includes(scenario)?0:1);
+      assert.equal(result.success,["Following","Requested","existing"].includes(scenario),result.summary);
+      if (scenario==="existing") assert.equal(calls,0);
+      if (clicks) assert.equal(calls,1);
+      if (result.success) assert.ok(result.summary.includes(mark.text),result.summary);
+      else assert.doesNotMatch(result.summary,/Successfully followed/);
+    });
+  }
+}
+
+test("Ollama group follows reject unrelated profiles and repeated attempts, preserving each verified status",async()=>{
+  let url="about:blank";
+  const calls:string[]=[];
+  const steps=[
+    ["navigate",{url:"https://www.instagram.com/other/"}],["click_mark",{markId:1}],
+    ["navigate",{url:"https://www.instagram.com/one/"}],["click_mark",{markId:1}],["click_mark",{markId:1}],
+    ["navigate",{url:"https://www.instagram.com/two/"}],["click_mark",{markId:1}]
+  ] as const;
+  const mark={markId:1,tag:"button",role:"button",text:"Follow",profileHeader:true};
+  const browser={
+    isStarted:true,sessionMode:"embedded",currentUrl:()=>url,getTabs:async()=>[],
+    navigate:async(target:string)=>{url=target;},getElementByMark:()=>mark,
+    followInstagramProfile:async(_id:number,handle:string)=>{calls.push(handle);return handle==="one"?"Following":"Requested";},
+    captureState:async()=>({url,title:"Instagram",pageText:"Profile",elements:[mark],stateHash:url})
+  } as unknown as BrowserController;
+  let turn=0;
+  const fetch:typeof globalThis.fetch=async()=>{
+    const [name,args]=steps[turn++];
+    return Response.json({id:"fixture",choices:[{index:0,finish_reason:"tool_calls",message:{role:"assistant",content:"",
+      tool_calls:[{id:"call"+turn,type:"function",function:{name,arguments:JSON.stringify(args)}}]}}]});
+  };
+  const result=await new AgentOrchestrator({task:"dont ask me, just go ahead follow all of them",browser,
+    browserHistory:[{role:"user",text:"Find two Instagram accounts"},{role:"agent",text:"Suggested profiles: @one, @two"}],
+    initialBrowserStateRequired:true,model:"ollama:fixture",agentEngine:"openai-sdk",fetch,standingApproval:true,maxSteps:10}).run();
+  assert.deepEqual(calls,["one","two"],result.summary);
+  assert.equal(result.success,true);
+  assert.match(result.summary,/@one now shows Following/);
+  assert.match(result.summary,/@two now shows Requested/);
+});

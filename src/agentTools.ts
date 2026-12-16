@@ -1712,7 +1712,8 @@ export async function executeTool(
           validateCsvShape(content,receiptPath);
           await mkdir(dirname(resolved), { recursive: true });
           await writeFile(resolved, content, "utf8");
-          return { ok: true, collection: collectionReceipt(await readFile(resolved,"utf8"),receiptPath), message: `Wrote ${content.length} chars to ${targetPath}.` };
+          const collection = collectionReceipt(await readFile(resolved,"utf8"),receiptPath);
+          return { ok: true, collection, message: `Wrote ${content.length} chars to ${targetPath}.` + receiptSummary(collection) };
         }
         if (action === "append") {
           const content = String(toolInput.content ?? "");
@@ -1720,7 +1721,8 @@ export async function executeTool(
           const existing = await readFile(resolved, "utf8").catch((error:NodeJS.ErrnoException) => {if(error.code==='ENOENT')return '';throw error;});
           validateCsvShape(existing+content,receiptPath);
           await writeFile(resolved, existing + content, "utf8");
-          return { ok: true, collection: collectionReceipt(await readFile(resolved,"utf8"),receiptPath), message: `Appended ${content.length} chars to ${targetPath}.` };
+          const collection = collectionReceipt(await readFile(resolved,"utf8"),receiptPath);
+          return { ok: true, collection, message: `Appended ${content.length} chars to ${targetPath}.` + receiptSummary(collection) };
         }
         return { ok: false, message: `Unsupported workspace_file action: ${action}` };
       }

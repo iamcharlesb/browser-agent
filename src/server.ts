@@ -1,3 +1,4 @@
+import { usageBudget } from "./usageBudget";
 import {researchDerivationHandler,parseResearchDerivation,type ResearchDerivationFiles} from './researchDerivation';
 import { agentSkills, pickAgentSkill, readAgentSkill } from "./agentSkills";
 import {instagramBatchHandler,parseInstagramBatchFiles,requestedInstagramBatchFiles,type InstagramBatchFiles} from './instagramBatch';
@@ -90,7 +91,7 @@ import {
   AgentEvent,
   AgentOrchestrator,
   AgentResult,
-  requiresInitialBrowserState, browserWorkRequested, BROWSER_OFFER
+  requiresInitialBrowserState, browserWorkRequested, socialWorkspace, BROWSER_OFFER
 } from "./promptLoop";
 import { ApprovalCategory, assessTaskRisk, redactSecrets, redactSecretValues } from "./security";
 import { TaskApprovalScope, TerminalApprovalDecision } from "./approvalPolicy";
@@ -692,6 +693,7 @@ function usageSnapshot(): {
   totalCompletionTokens: number;
   totalTokens: number;
   totalEstimatedCostUsd: number;
+  budget: ReturnType<typeof usageBudget>;
 } {
   let totalPromptTokens = 0;
   let totalCompletionTokens = 0;
@@ -708,7 +710,7 @@ function usageSnapshot(): {
     if (estimatedCostUsd !== null) totalEstimatedCostUsd += estimatedCostUsd;
     return { model, ...usage, estimatedCostUsd };
   });
-  return { byModel, totalPromptTokens, totalCompletionTokens, totalTokens, totalEstimatedCostUsd };
+  return { byModel, totalPromptTokens, totalCompletionTokens, totalTokens, totalEstimatedCostUsd, budget: usageBudget(byModel) };
 }
 
 try {
@@ -1422,7 +1424,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         (!body.scheduleId || scheduleGrant?.browser === true);
       if (!internalContinuation) { priorBrowserScope.browserRequested = explicitBrowserRequest || Boolean(activeSession && existingUrl !== "about:blank"); priorBrowserScope.browserOffered = false; }
       const recheck = RECHECK_REQUEST.test(currentBrowserRequest(body.task));
-      const needsBrowserImmediately = browserAllowed && Boolean(slot.browser) && explicitBrowserRequest && (recheck || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
+      const needsBrowserImmediately = browserAllowed && Boolean(slot.browser) && explicitBrowserRequest && (recheck || socialWorkspace(body.task,body.conversationTurns) !== undefined || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
       let initialBrowserError: string | undefined;
 
       if (!externalController && !activeSession && needsBrowserImmediately) {
