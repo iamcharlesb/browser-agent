@@ -79,13 +79,13 @@ export interface RunNativeAgentOptions {
   nativeWebSearch?: NativeWebSearchAdapter;
   onNativeToolCall?: (toolName: string) => void;
   openAIClient?: OpenAI;
-  chatTarget?: () => {client:OpenAI; model:string; reasoningEffort?:ReasoningEffort};
+  chatTarget?: () => {client:OpenAI; model:string; reasoningEffort?:ReasoningEffort | "none"};
   localContinuationActive?: () => boolean;
   onModelFailure?: (error: unknown) => boolean;
   maxSteps: number;
   maxApiRetries?: number;
   maxContextChars?: number;
-  reasoningEffort?:ReasoningEffort;
+  reasoningEffort?:ReasoningEffort | "none";
   tools: OpenAI.Chat.Completions.ChatCompletionTool[];
   shouldAbort: () => boolean;
   /** Run-level cancellation; replaces polling shouldAbort when supplied. */
@@ -713,7 +713,7 @@ async function runChatCompletionsLoop(
           .map(message => options.localContinuationActive?.() && message.role === "user" && Array.isArray(message.content)
             ? {...message, content: message.content.filter(part => part.type === "text").map(part => part.text).join("\n")}
             : message),
-        ...(target.reasoningEffort?{reasoning_effort:target.reasoningEffort as "low"|"medium"|"high"}:{}),
+        ...(target.reasoningEffort ? {reasoning_effort:target.reasoningEffort as OpenAI.Chat.Completions.ChatCompletionCreateParams["reasoning_effort"]} : {}),
         ...(options.tools.length > 0 ? { tools: options.tools } : {})
       },
       { signal: options.modelRequestSignal?.(abortController.signal) ?? abortController.signal }

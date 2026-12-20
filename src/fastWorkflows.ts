@@ -31,6 +31,7 @@ type DispatchPlan = {kind:"dispatch"; count:number; minutes:number; city:string;
 type CsvAuditPlan = {kind:"csv_audit"; path:string; trade:keyof typeof trades; city:string};
 type ConversionComparison = {
   kind: "conversion_comparison";
+  includeRelativeLift: boolean;
   first: { conversions: number; visits: number };
   second: { conversions: number; visits: number };
 };
@@ -143,7 +144,7 @@ async function auditCsv(plan: CsvAuditPlan, signal: AbortSignal, workspace: stri
   }
 }
 
-const conversionComparisonRequest = /^(?:please )?(?:for a (?:private )?benchmark, )?(?:use (?:the )?calculate(?: tool)? to )?compare (\d[\d,]*) (bookings?|conversions?) (?:from|out of) (\d[\d,]*) (visits?|sessions?) (?:with|to|versus|vs\.?) (\d[\d,]*) (bookings?|conversions?) (?:from|out of) (\d[\d,]*) (visits?|sessions?)(?:[.!?] (?:reply with|give|report) both conversion rates and the difference in percentage points)?(?:[.!?] use no other tools(?: and do not access the browser)?|[.!?] do not browse)?[.!?]?$/i;
+const conversionComparisonRequest = /^(?:please )?(?:for a (?:private )?benchmark, )?(?:use (?:the )?calculate(?: tool)? to )?compare (\d[\d,]*) (bookings?|conversions?) (?:from|out of) (\d[\d,]*) (visits?|sessions?) (?:with|to|versus|vs\.?) (\d[\d,]*) (bookings?|conversions?) (?:from|out of) (\d[\d,]*) (visits?|sessions?)(?:[.!?] (?:calculate|reply with|give|report) both conversion rates(?: and the difference in percentage points|, (?:the )?(?:signed )?percentage-point (?:change|increase|difference), and (?:the )?relative lift))?(?:[.!?] use no other tools(?: and do not access the browser)?|[.!?] do not browse)?[.!?]?$/i;
 
 function conversionComparisonPlan(request: string): ConversionComparison | undefined {
   const match = conversionComparisonRequest.exec(request);
@@ -155,12 +156,13 @@ function conversionComparisonPlan(request: string): ConversionComparison | undef
   if (![firstConversions, firstVisits, secondConversions, secondVisits].every(Number.isSafeInteger)) return;
   return {
     kind: "conversion_comparison",
+    includeRelativeLift: /\brelative lift\b/i.test(request),
     first: { conversions: firstConversions, visits: firstVisits },
     second: { conversions: secondConversions, visits: secondVisits }
   };
 }
 
-function compareConversionRates({ first, second }: ConversionComparison) {
+function compareConversionRates({ first, second, includeRelativeLift }: ConversionComparison) {
   if (!first.visits || !second.visits || first.conversions > first.visits || second.conversions > second.visits) {
     return { success:false, summary:"Each conversion rate needs a positive number of visits or sessions and a conversion count that does not exceed it.", artifactUrl:undefined };
   }
@@ -173,8 +175,12 @@ function compareConversionRates({ first, second }: ConversionComparison) {
   const direction = change === 0n ? "unchanged" : change > 0n ? "higher" : "lower";
   const comparison = change === 0n ? "unchanged (0 percentage points)" :
     formatter.format(points) + (points === 1 ? " percentage point " : " percentage points ") + direction;
-  return { success:true, summary:"The conversion rate went from **" + firstRate + "%** to **" + secondRate +
-    "%**. The second rate is **" + comparison + "**.", artifactUrl:undefined };
+  const summary = "The conversion rate went from **" + firstRate + "%** to **" + secondRate +
+    "%**. The second rate is **" + comparison + "**.";
+  if (!includeRelativeLift) return {success:true, summary, artifactUrl:undefined};
+  const signed = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6, signDisplay: "exceptZero" });
+  const relative = first.conversions ? signed.format(Number(change) / (first.conversions * second.visits) * 100) + "%" : "undefined with a zero starting rate";
+  return {success:true, summary: summary + " Relative lift was **" + relative + "**.", artifactUrl:undefined};
 }
 
 const sfJunkHaulerCountRequest = /^(?:please )?(?:(?:find(?: out)?|count|tell me) )?how many (?:junk[ -](?:haul(?:ing)?|removal)|junk removal and hauling) (?:companies|businesses|providers|services)(?: are there| are based| are registered)? (?:in|within) (?:san francisco|sf|sfo)[.!?]?$/i;

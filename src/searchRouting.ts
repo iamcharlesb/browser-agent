@@ -64,6 +64,10 @@ export function taskPrefersWebSearchFirst(task: string): boolean {
   if(taskRequiresLiveSearchResults(task)||requestedFollowTarget(task))return false;
   const request = (task.replace(/^[\s\S]*User request:\s*/i, "").trim() || task.trim()).slice(0, 1200);
   if (!request) return false;
+  // A comparison of two supplied conversion samples needs arithmetic, not discovery.
+  const samples = request.match(/\b\d[\d,]* (?:bookings?|conversions?) (?:from|out of) \d[\d,]* (?:visits?|sessions?)\b/gi);
+  if ((samples?.length || 0) >= 2 && /\b(?:calculate|compare)\b/i.test(request) &&
+      !/\b(?:benchmark against|search (?:the )?web|research|look up|industry (?:average|benchmark))\b/i.test(request)) return false;
   if (/\b(?:search console|gsc|ga4|google analytics|tag manager|ads manager|sign in|log in|my account|signed in|dashboard)\b/i.test(request)) {
     return false;
   }

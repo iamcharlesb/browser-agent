@@ -1768,7 +1768,7 @@ dialog::backdrop {
   box-shadow: none;
   padding: 2px 0 4px;
   font-size: var(--font-size-body);
-  line-height: 1.65;
+  line-height: 22.5px;
 }
 .message.agent:has(.step-details) {
   margin-bottom: 8px;
@@ -2036,20 +2036,20 @@ dialog::backdrop {
   border-color: #cbd5e1;
   color: var(--text);
 }
-.bubble p { margin: 0 0 12px; line-height: 1.65; }
+.bubble p { margin: 0 0 14px; }
 .bubble :is(h1,h2,h3,h4) { margin: 20px 0 8px; font-weight: 650; line-height: 1.35; letter-spacing: -.015em; color: #0f172a; }
 .bubble h1 { font-size: 19px; }
 .bubble h2 { font-size: 16.5px; }
 .bubble :is(h3,h4) { font-size: 14.5px; }
 .reply-content > h3:not(:first-child) { margin-top: 18px; padding-top: 14px; border-top: 1px solid #eef0f4; }
 .reply-content > h3 + p > em:only-child { display: inline-block; font-style: normal; font-size: 12px; font-weight: 500; color: #64748b; margin-top: -2px; }
-.bubble ul, .bubble ol { margin: 10px 0 14px; padding-left: 20px; }
-.bubble li { padding-left: 4px; margin: 9px 0; line-height: 1.65; }
+.bubble ul, .bubble ol { margin: 0 0 14px; padding-left: 20px; }
+.bubble li { padding-left: 3px; margin: 2px 0; }
 .bubble li > :is(ul,ol) { margin: 6px 0; }
-.bubble strong { font-weight: 650; color: #0f172a; }
+.bubble strong { font-weight: 650; }
 .reply-content > :first-child { margin-top: 0; }
 .reply-content > :last-child { margin-bottom: 0; }
-.bubble code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .82em; padding: 2px 6px; border-radius: 5px; background: #eff3f8; color: #1e3a5f; overflow-wrap: anywhere; }
+.bubble code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .9em; padding: 1px 5px; border-radius: 5px; background: #edf0f3; color: inherit; overflow-wrap: anywhere; }
 .bubble pre { margin: 12px 0; padding: 14px 16px; border-radius: 10px; background: #f1f3f6; color: #1d2939; font-size: 12.5px; line-height: 1.65; overflow-x: auto; scrollbar-gutter: stable; scrollbar-width: thin; white-space: pre; }
 .bubble pre code { padding: 0; background: transparent; color: inherit; font-size: inherit; overflow-wrap: normal; }
 .bubble .code-block { margin: 16px 0; border: 1px solid #dfe3e8; border-radius: 10px; overflow: clip; background: #f1f3f6; }
@@ -4188,7 +4188,8 @@ dialog.modal-dialog::backdrop {
 .msg-bot-avatar.agent-avatar svg.bot-char-svg { width: 26px; height: 26px; }
 .message.agent .message-body { max-width: calc(100% - 37px); }
 #composer textarea::placeholder { color: var(--muted); opacity: 1; }
-.bubble a { color: #334b70; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.message.agent:not(.step-feed) .bubble a { color: #0966bf; text-decoration: none; font-weight: inherit; overflow-wrap: anywhere; }
+.message.agent:not(.step-feed) .bubble a:is(:hover,:focus-visible) { text-decoration: underline; }
 :is(button, select, input, textarea, [tabindex]):focus-visible {
   outline: 2px solid #667b99;
   outline-offset: 3px;
@@ -6945,6 +6946,8 @@ body {
   var waitingForRunInput = false;
   var startRunLock = false;
   var lastSubmitAt = 0;
+  var lastSubmittedPrompt = "";
+  var lastSubmittedConversation = null;
   var runEventCursorKey = "openBotsRunEventCursor";
   var storedSessionMode = localStorage.getItem("openBotsSessionMode");
   // Unsigned visitors default to Guest (same as former "Continue as Guest"); header Sign in remains optional.
@@ -10875,6 +10878,17 @@ body {
         : (stepText && !/^(clicked|typed|waited|scrolled|navigated)\b/i.test(stepText) && !/^[{\[]/.test(stepText) ? stepText : "Thinking");
   }
 
+  function liveRunActivity(event, model) {
+    if (event.type === "request_context") {
+      return /(?:^|[-/:])ollama(?:$|[-/:])|^pilo-qwen/i.test(model || "") ? "Waiting for local model…" : "Waiting for model…";
+    }
+    if (event.type === "run_progress") {
+      if (event.phase === "web_search") return "Searching the public web…";
+      if (event.phase === "read_sources") return "Reading source pages…";
+    }
+    return "";
+  }
+
   function restoreSelectedRun(renderPending) {
     if (learnEvents) return;
     var record = runTracker.activeFor(activeAgentId);
@@ -10894,10 +10908,12 @@ body {
     status.textContent = record
       ? record.connectionError ? "Reconnecting to this bot…" : waitingForRunInput ? "This bot needs your approval or verification."
         : record.status === "following" ? "Preparing the next discussion step…"
-        : record.lastStep ? "" : "Thinking…"
+        : record.activity || (record.lastStep ? "" : "Starting request…")
       : queued ? "Queued for an available execution slot." : "";
     stepCounter.textContent = "";
-    setRunPresence(record && !waitingForRunInput && !liveStepFeedBubble ? (record.lastStep ? runStepActivity(record.lastStep) : status.textContent) : null);
+    var showPresence = record && !waitingForRunInput && !record.connectionError && record.status !== "following" && (record.activity || !liveStepFeedBubble);
+    setRunPresence(showPresence ? (status.textContent || (record.lastStep && runStepActivity(record.lastStep))) : null);
+    if (showPresence) status.textContent = "";
     if (renderPending && record && record.pendingEvent) {
       var pending = record.pendingEvent;
       if (pending.type === "privileged_approval_required" || !record.pendingRendered) {
@@ -10920,7 +10936,10 @@ body {
       if(owner.id === activeAgentId) updateExecutionModelNotice();
     }
     updateHuddleProgress(owner, record, event);
-    if (event.type === "step") record.lastStep = event;
+    if (event.type === "execution_configuration") record.model = event.model;
+    var activity = liveRunActivity(event, record.model);
+    if (activity) record.activity = activity;
+    if (event.type === "step") { record.lastStep = event; record.activity = ""; }
     if (event.type === "privileged_approval_resolved" || event.type === "human_verification_resolved") record.pendingRendered = false;
     var previousOwner = eventMessageAgent;
     eventMessageAgent = owner;
@@ -11439,6 +11458,12 @@ body {
     try { handleOwnedRunEvent(e); } finally { eventMessageAgent = null; }
   }
   function handleOwnedRunEvent(e) {
+    var record = runTracker.activeFor(runConversationAgentId || activeAgentId);
+    var activityLabel = liveRunActivity(e, record && record.model);
+    if (activityLabel) {
+      if (!waitingForRunInput) { status.textContent = ""; setRunPresence(activityLabel); }
+      return;
+    }
     if (e.type === "execution_configuration") {
       status.textContent = "Running " + e.model + " · " + e.engine + " · " + e.mode + (e.consultation ? " · read-only consultation" : "");
       return;
@@ -12563,8 +12588,10 @@ body {
       value = discussionTagPrefix() + value;
     }
     var now = Date.now();
-    if (now - lastSubmitAt < 400) return;
+    if (now - lastSubmitAt < 400 && value === lastSubmittedPrompt && activeAgentId === lastSubmittedConversation) return;
     lastSubmitAt = now;
+    lastSubmittedPrompt = value;
+    lastSubmittedConversation = activeAgentId;
     prompt.value = "";
     taggedDiscussionBots = [];
     renderTaggedBots();

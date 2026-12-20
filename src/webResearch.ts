@@ -115,6 +115,7 @@ export async function hostedWebSearch(query: string, config: HostedSearchConfig,
   const hit = cached(q);
   if (hit) return hit;
   const base = (config.baseURL || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const timeout = AbortSignal.timeout(envInteger("BROWSER_AGENT_HOSTED_SEARCH_TIMEOUT_MS", 15_000, 100, 60_000));
   const response = await fetch(`${base}/responses`, {
     method: "POST",
     headers: {
@@ -127,7 +128,7 @@ export async function hostedWebSearch(query: string, config: HostedSearchConfig,
       input: q,
       tools: [{ type: "web_search_preview", search_context_size: ["low", "medium", "high"].includes(process.env.BROWSER_AGENT_SEARCH_CONTEXT_SIZE || "") ? process.env.BROWSER_AGENT_SEARCH_CONTEXT_SIZE : "medium" }]
     }),
-    signal
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
   });
   if (!response.ok) {
     throw new Error(`Hosted web search failed with HTTP ${response.status}.`);

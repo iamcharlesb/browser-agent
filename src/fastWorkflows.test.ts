@@ -22,6 +22,7 @@ test("conversion comparisons use exact signed arithmetic and honor task scope", 
   const benchmark = "For a private benchmark, use calculate to compare 12 bookings from 200 visits with 21 bookings from 300 visits. Reply with both conversion rates and the difference in percentage points. Use no other tools and do not access the browser.";
   for (const [task, expected] of [
     [benchmark, /6%.*7%.*1 percentage point higher/],
+    ["Compare 12 bookings from 200 visits with 21 bookings from 300 visits. Calculate both conversion rates, the signed percentage-point increase, and the relative lift.", /6%.*7%.*1 percentage point higher.*\+16\.6667%/],
     ["Compare 21 bookings from 300 visits with 12 bookings from 200 visits", /7%.*6%.*1 percentage point lower/],
     ["Compare 2 conversions from 4 sessions with 1 conversion from 2 sessions", /50%.*50%.*unchanged \(0 percentage points\)/],
     ["Compare 0 bookings from 1,000 visits with 1 booking from 1,000 visits", /0%.*0\.1%.*0\.1 percentage points higher/]

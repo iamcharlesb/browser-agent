@@ -4,7 +4,7 @@ import dns = require("node:dns/promises");
 import https = require("node:https");
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
-import { fetchUrlText, hostedSearchConfig, htmlToText, pageImageCandidates, pageLinkCandidates, researchBatch, pageReadRecovery, serperSearchConfig, serperWebSearch } from "./webResearch";
+import { fetchUrlText, hostedSearchConfig, hostedWebSearch, htmlToText, pageImageCandidates, pageLinkCandidates, researchBatch, pageReadRecovery, serperSearchConfig, serperWebSearch } from "./webResearch";
 
 test("footer profile links survive text stripping without invented or executable destinations", () => {
   const html=`<nav><a href="/about">About</a></nav><footer><a href="https://www.instagram.com/example_plumber/?hl=en" aria-label="Instagram"><svg></svg></a>
@@ -92,6 +92,27 @@ test("hosted search is skipped when the scrape backend is configured", () => {
   } finally {
     if (previous === undefined) delete process.env.BROWSER_AGENT_SEARCH_BACKEND;
     else process.env.BROWSER_AGENT_SEARCH_BACKEND = previous;
+  }
+});
+
+test("hosted web search bounds slow providers without cancelling the caller", async (t) => {
+  const previousTimeout = process.env.BROWSER_AGENT_HOSTED_SEARCH_TIMEOUT_MS;
+  process.env.BROWSER_AGENT_HOSTED_SEARCH_TIMEOUT_MS = "100";
+  const caller = new AbortController();
+  t.mock.method(globalThis, "fetch", async (_input: string, init: RequestInit) => {
+    await new Promise((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+      // The timeout signal does not keep the test process alive on its own.
+      const keepAlive = setTimeout(() => reject(new Error("Hosted search deadline was not applied")), 1000);
+      init.signal!.addEventListener("abort", () => clearTimeout(keepAlive), { once: true });
+    });
+  });
+  try {
+    await assert.rejects(hostedWebSearch("unique slow hosted search fixture", {apiKey:"fixture",model:"fixture"}, caller.signal), {name:"TimeoutError"});
+    assert.equal(caller.signal.aborted, false);
+  } finally {
+    if (previousTimeout === undefined) delete process.env.BROWSER_AGENT_HOSTED_SEARCH_TIMEOUT_MS;
+    else process.env.BROWSER_AGENT_HOSTED_SEARCH_TIMEOUT_MS = previousTimeout;
   }
 });
 

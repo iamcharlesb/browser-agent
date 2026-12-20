@@ -174,7 +174,9 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
   },{signal:AbortSignal.timeout(15000),onEvent:async event=>{publicEvents.push(event.toolName || event.type);}});
   assert.match(publicRun.summary,/Cedar Landscape Design/);
   assert.deepEqual(publicSearches,["landscape design companies in San Jose, California official website Instagram"]);
-  assert.ok(publicEvents.includes("web_search"));
+  assert.ok(publicEvents.indexOf("run_progress") >= 0);
+  assert.ok(publicEvents.indexOf("run_progress") < publicEvents.indexOf("web_search"));
+  assert.ok(publicEvents.indexOf("web_search") < publicEvents.indexOf("request_context"));
   assert.ok(!publicEvents.includes("human_verification"));
   assert.equal(visits.length,beforePublic);
   assert.ok(publicModelRequests[0].includes("fetch_url"));
@@ -208,8 +210,8 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
   await page.locator("#prompt").fill("Research Instagram follower growth for San Jose plumbers. Browse " + instagram +
     "/cedar_plumbing/ and save specific follow, like and comment proposals for approval.");
   await page.locator("#send-button").click();
-  await eventually(queue, state => state.proposals?.length === drafts.length).catch(error =>
-    assert.fail(error.message + "\n" + (modelRequests.at(-1)?.input.slice(-2500) || "No model request") + "\n" + visits.join(",")));
+  await eventually(queue, state => state.proposals?.length === drafts.length).catch(async error =>
+    assert.fail(error.message + "\n" + (await page.locator("#messages").innerText().catch(() => "")).slice(-2500) + "\n" + visits.join(",")));
   assert.ok(visits.includes("/cedar_plumbing/"));
   assert.ok(modelRequests.some(request => request.input.includes("San Jose plumber. Fixture repair")));
   assert.ok(modelRequests.every(request => !request.tools.includes("click_element") && !request.tools.includes("run_terminal_command")));
