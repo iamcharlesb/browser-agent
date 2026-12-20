@@ -58,6 +58,7 @@ if (attach) {
   // Electron starts its own server from build/. Prefer a stable port so Google GIS
   // Authorized JavaScript origins (http://127.0.0.1:8766) keep working across restarts.
   env.BROWSER_AGENT_SERVER_ENTRY = serverEntry;
+  env.BROWSER_AGENT_LIVE_RELOAD = "0";
   env.BROWSER_AGENT_UI_PORT = process.env.BROWSER_AGENT_UI_PORT || "8766";
   delete env.BROWSER_AGENT_ATTACH_EXISTING;
   console.log(`[desktop] Starting Electron on the production build (port ${env.BROWSER_AGENT_UI_PORT})...`);

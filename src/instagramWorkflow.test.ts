@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { InstagramQueue, INSTAGRAM_ORIGIN } from "./instagramQueue";
+import { TerminalClient } from "./terminalClient";
 
 async function start(server: Server): Promise<string> {
   server.listen(0, "127.0.0.1");
@@ -66,6 +67,8 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
   t.after(() => { fixture.closeAllConnections(); fixture.close(); });
 
   let calls = 0;
+  const publicSearches: string[] = [];
+  const publicModelRequests: string[][] = [];
   let scheduled = false;
   const modelRequests: { tools: string[]; input: string }[] = [];
   const proposal = (kind: string, path: string, reason: string, comment?: string) => ({
@@ -84,6 +87,23 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const request = JSON.parse(raw);
+    if (req.url === "/search") {
+      publicSearches.push(request.q);
+      res.setHeader("Content-Type", "application/json");
+      const answer = request.q.includes("negative fixture")
+        ? {answerBox:{title:"General information",snippet:"No business website was provided."}}
+        : {organic:[{title:"Cedar Landscape Design",link:"https://cedar.example/",snippet:"Landscape design company in San Jose."}]};
+      res.end(JSON.stringify(answer));
+      return;
+    }
+    if (raw.includes("Find 3 landscape design companies in San Jose")) {
+      publicModelRequests.push((request.tools || []).map((tool: {name: string}) => tool.name));
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({id:"public-response",object:"response",status:"completed",model:"integration-model",created_at:1,
+        output:[{id:"public-message",type:"message",role:"assistant",status:"completed",content:[{type:"output_text",
+          text:"Cedar Landscape Design appeared in public search. Its Instagram handle has no verified source yet. No follows were performed."}]}]}));
+      return;
+    }
     modelRequests.push({ tools: (request.tools || []).map((tool: { name: string }) => tool.name), input: raw });
     const step = calls++;
     const tools = scheduled ? step === 0
@@ -122,6 +142,7 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
         BROWSER_AGENT_ENV_FILE: join(data, "isolated.env"), BROWSER_AGENT_WORKSPACE_ID: "local",
         BROWSER_AGENT_INSTAGRAM_FIXTURE_ORIGIN: instagram,
         BROWSER_AGENT_INSTAGRAM_DAILY_LIMIT: "5", BROWSER_AGENT_INSTAGRAM_PACING_MS: "1",
+        BROWSER_AGENT_SEARCH_BACKEND: "serper", SERPER_API_KEY: "test-key", SERPER_BASE_URL: providerBase + "/search",
         OPENAI_API_KEY: "test-key", OPENAI_MODEL: "integration-model", OPENAI_BASE_URL: providerBase + "/v1",
         BROWSER_AGENT_MODELS_JSON: JSON.stringify([{ id: "integration-model", provider: "openai", api: "responses" }])
       }
@@ -144,6 +165,31 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
   const queue = () => fetch(base + "/api/instagram/queue").then(res => res.json());
   const stop = await startPilo();
   assert.equal((await post("/api/session/mode", { mode: "guest" })).status, 200);
+
+  const beforePublic = visits.length;
+  const publicEvents: string[] = [];
+  const publicRun = await new TerminalClient(base).run({
+    task:"Find 3 landscape design companies in San Jose, California that have official Instagram handles, list each company with its official website and verified Instagram handle, and follow their Instagram accounts.",
+    botName:"Pilo",model:"integration-model",interactionMode:"act",agentEngine:"openai-sdk"
+  },{signal:AbortSignal.timeout(15000),onEvent:async event=>{publicEvents.push(event.toolName || event.type);}});
+  assert.match(publicRun.summary,/Cedar Landscape Design/);
+  assert.deepEqual(publicSearches,["landscape design companies in San Jose, California official website Instagram"]);
+  assert.ok(publicEvents.includes("web_search"));
+  assert.ok(!publicEvents.includes("human_verification"));
+  assert.equal(visits.length,beforePublic);
+  assert.ok(publicModelRequests[0].includes("fetch_url"));
+  assert.ok(publicModelRequests[0].includes("propose_instagram_action"));
+  assert.ok(!publicModelRequests[0].includes("navigate"));
+  assert.equal(actions.length,0);
+  const withoutLinks = await new TerminalClient(base).run({
+    task:"Find 3 landscape design companies in San Jose negative fixture with official Instagram handles.",
+    botName:"Pilo",model:"integration-model",interactionMode:"act",agentEngine:"openai-sdk"
+  },{signal:AbortSignal.timeout(15000)});
+  assert.equal(withoutLinks.terminationReason,"no_public_sources");
+  assert.equal(withoutLinks.success,false);
+  assert.equal(publicModelRequests.length,1);
+  assert.equal(publicSearches.length,2);
+  assert.equal(visits.length,beforePublic);
 
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());

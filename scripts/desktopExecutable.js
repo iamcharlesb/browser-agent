@@ -20,17 +20,23 @@ const node = ${JSON.stringify(process.execPath)};
 const { join, dirname, delimiter } = require("node:path");
 process.chdir(root);
 process.env.PATH = dirname(node) + delimiter + (process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin");
-const build = require("node:child_process").spawnSync(node, [join(root, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json", "--noEmitOnError"], { cwd: root, encoding: "utf8" });
-if (build.status !== 0) {
-  require("electron").dialog.showErrorBox("Pilo could not build", build.stderr || build.stdout || "Run npm run build in the Pilo checkout.");
-  require("electron").app.quit();
-} else {
-  process.env.BROWSER_AGENT_SERVER_ENTRY = "dist/server.js";
-  process.env.BROWSER_AGENT_LIVE_RELOAD = "1";
-  process.env.BROWSER_AGENT_UI_PORT ??= "8766";
-  process.env.BROWSER_AGENT_LEARN_MODE ??= "0";
+function start() {
+  const env = process.env;
+  if (!env.BROWSER_AGENT_SERVER_ENTRY && env.BROWSER_AGENT_ATTACH_EXISTING !== "1") {
+    const build = require("node:child_process").spawnSync(node, [join(root, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json", "--noEmitOnError"], { cwd: root, encoding: "utf8" });
+    if (build.status !== 0) {
+      require("electron").dialog.showErrorBox("Pilo could not build", build.stderr || build.stdout || "Run npm run build in the Pilo checkout.");
+      require("electron").app.quit();
+      return;
+    }
+    env.BROWSER_AGENT_SERVER_ENTRY = "dist/server.js";
+    env.BROWSER_AGENT_LIVE_RELOAD ??= "1";
+  }
+  env.BROWSER_AGENT_UI_PORT ??= "8766";
+  env.BROWSER_AGENT_LEARN_MODE ??= "0";
   require(join(root, "electron/main.js"));
 }
+start();
 `;
   const signBundle = () => execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", bundle], { stdio: "pipe" });
   if (existsSync(stampFile) && readFileSync(stampFile, "utf8") === stamp && existsSync(executable)) {

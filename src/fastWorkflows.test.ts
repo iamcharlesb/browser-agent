@@ -40,6 +40,36 @@ test("conversion comparisons use exact signed arithmetic and honor task scope", 
   assert.equal(fastPlan("Compare 12 bookings from 200 visits with 21 conversions from 300 visits"), undefined);
 });
 
+test("San Francisco junk hauling count uses one public registry aggregate", async t => {
+  const signal = new AbortController().signal;
+  const request = "find how many junk haul companies in sfo?";
+  const plan = fastPlan("Continue acting as Pilo. User request: " + request);
+  assert.equal(plan?.kind, "sf_junk_hauler_count");
+  assert.equal(fastPlan(request + " Then follow them on Instagram."), undefined);
+  assert.equal(fastPlan("How many junk removal companies are in Oakland?"), undefined);
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    requests++;
+    const url = new URL(input);
+    assert.equal(url.origin + url.pathname, "https://data.sfgov.org/resource/g8m3-pdis.json");
+    assert.equal(url.searchParams.get("$select"), "count(distinct certificate_number) as companies");
+    const where = url.searchParams.get("$where")!;
+    for (const required of ["'SAN FRANCISCO'", "dba_end_date IS NULL", "location_end_date IS NULL", "administratively_closed IS NULL"]) {
+      assert.ok(where.includes(required));
+    }
+    return requests === 1 ? Response.json([{ companies:"6" }]) : Response.json([]);
+  });
+  const result = await executeFast(plan!, "", signal);
+  assert.equal(result.success, true);
+  assert.match(result.summary, /6 active registered businesses/);
+  assert.match(result.summary, /Companies with other trade names/);
+  assert.equal(requests, 1);
+  const unavailable = await executeFast(plan!, "", signal);
+  assert.equal(unavailable.success, false);
+  assert.match(unavailable.summary, /couldn't verify/);
+  assert.equal(requests, 2);
+});
+
 test("saved sources deduplicate, diversify and read back without a search",async t=>{
  const dir=await mkdtemp(join(tmpdir(),"fast-"));
  t.after(()=>rm(dir,{recursive:true,force:true}));

@@ -1,7 +1,7 @@
 import { usageBudget } from "./usageBudget";
 import {researchDerivationHandler,parseResearchDerivation,type ResearchDerivationFiles} from './researchDerivation';
 import { agentSkills, pickAgentSkill, readAgentSkill } from "./agentSkills";
-import { INSTAGRAM_ORIGIN, InstagramQueue, instagramResearchScope } from "./instagramQueue";
+import { INSTAGRAM_ORIGIN, InstagramQueue, instagramResearchScope, publicInstagramResearchQuery } from "./instagramQueue";
 import {instagramBatchHandler,parseInstagramBatchFiles,requestedInstagramBatchFiles,type InstagramBatchFiles} from './instagramBatch';
 import { LocalSignIn, isLoopbackRequest, LOCAL_USER, LOCAL_COOKIE, LOCAL_SESSION_SECONDS } from "./localSignIn";
 import { BROWSER_OPT_OUT, externalChromeEndpoint, IN_APP_BROWSER_REQUEST, requestedBrowserTarget } from "./browserIntent";
@@ -537,7 +537,7 @@ function localStatusReply(body: RunRequestBody) {
 function slotResource(body: RunRequestBody, specialist = false): RunResource {
   const base = { botName: body.conversationId || body.botName, interactionMode: body.interactionMode };
   if (specialist || body.specialist || body.interactionMode === "chat") return { ...base, browser: false };
-  if (interactivePlan(body)) return { ...base, browser:false };
+  if (interactivePlan(body) || publicInstagramResearchQuery(currentBrowserRequest(body.task))) return { ...base, browser:false };
   if (body.scheduleId) return { ...base, browser: scheduleGrantFor(body)?.browser === true };
   if (!body.workflowId && !body.discussionId && !body.finalSynthesis && localStatusReply(body)) return { ...base, browser:false };
   if (requestedBrowserTarget(body.task, body.conversationTurns)) return { ...base, browser: true };
@@ -1351,6 +1351,7 @@ function resolveRunSkill(body: RunRequestBody): string | undefined {
 function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?: number; discussionId?: string; consultationId?: string; specialist?: boolean; finalSynthesis?: boolean } = {}): RunPromise {
   const scheduleGrant = scheduleGrantFor(body);
   const instagramResearch = isInstagramResearch(body, scheduleGrant);
+  const publicInstagramQuery = publicInstagramResearchQuery(currentBrowserRequest(body.task));
   const instagramProfile = browserProfiles.active().id;
   // Preserve original conversation/job IDs and grants; inherited work uses the combined role.
   if (marketingBot.isLegacy({name:body.botName,profileId:body.profileId})) body = { ...body, profileId:"marketing" };
@@ -1505,7 +1506,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       // - Interactive runs in act/turbo/browse keep browser tools available on demand (unless opted out),
       //   so typos ("engate with 3 handles") or implicit follow-ups never hit a dead end, while Chrome
       //   still starts lazily only when needsBrowserImmediately is true or the model calls a browser tool.
-      const browserAllowed = body.interactionMode!=="chat" && !options.specialist && !options.finalSynthesis && !browserOptOut &&
+      const browserAllowed = !publicInstagramQuery && body.interactionMode!=="chat" && !options.specialist && !options.finalSynthesis && !browserOptOut &&
         (!body.scheduleId || scheduleGrant?.browser === true);
       if (!internalContinuation) { priorBrowserScope.browserRequested = explicitBrowserRequest || Boolean(activeSession && existingUrl !== "about:blank"); priorBrowserScope.browserOffered = false; }
       const recheck = RECHECK_REQUEST.test(currentBrowserRequest(body.task));
@@ -1644,7 +1645,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         const signal=AbortSignal.any([timeout,run.abortController.signal]);
         const output=await executeFast(plan,ARTIFACTS_DIR,signal);
         signal.throwIfAborted();
-        const step={type:"step",step:1,toolName:plan.kind==="csv_audit"?"workspace_file":plan.kind==="leads"||plan.kind==="instagram_campaign"?"research_batch":"calculate",
+        const step={type:"step",step:1,toolName:plan.kind==="csv_audit"?"workspace_file":plan.kind==="leads"||plan.kind==="instagram_campaign"||plan.kind==="sf_junk_hauler_count"?"research_batch":"calculate",
           ok:output.success || !!output.artifactUrl,message:output.summary.split("\n")[0],artifactUrl:output.artifactUrl};
         rememberRunEvent(step);
         publishRunEvent(run,step);
@@ -1779,8 +1780,9 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       const orchestrator = new AgentOrchestrator({
         onResearchDerivation: derivation,
         instagramResearch,
+        publicInstagramQuery,
         unattended: Boolean(body.scheduleId),
-        onInstagramProposal: instagramResearch && !options.specialist && !options.finalSynthesis ? async input => {
+        onInstagramProposal: instagramResearch && (!publicInstagramQuery || /\b(?:follow|like|comment)\b/i.test(currentBrowserRequest(body.task))) && !options.specialist && !options.finalSynthesis ? async input => {
           try {
             if (run.cancelled || run.abortController.signal.aborted) throw new Error("The research run has stopped.");
             const item = await instagramQueue.propose(instagramProfile, input);

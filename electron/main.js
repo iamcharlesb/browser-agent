@@ -5,6 +5,7 @@
  */
 const { app, BrowserWindow, WebContentsView, session, shell, Menu, ipcMain, nativeImage, desktopCapturer, clipboard, Tray } = require("electron");
 const { spawn } = require("node:child_process");
+const { mkdirSync } = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
@@ -16,8 +17,11 @@ const { createDesktopLifecycle } = require("./desktopLifecycle");
 const PROJECT_ROOT = path.join(__dirname, "..");
 // Product naming must not move the existing browser sessions or desktop state.
 const existingUserDataPath = app.getPath("userData");
+const desktopProfileDir = process.env.BROWSER_AGENT_DESKTOP_PROFILE_DIR?.trim();
+const userDataPath = desktopProfileDir ? path.resolve(desktopProfileDir) : existingUserDataPath;
+if (desktopProfileDir) mkdirSync(userDataPath, { recursive: true, mode: 0o700 });
 app.setName("Pilo");
-app.setPath("userData", existingUserDataPath);
+app.setPath("userData", userDataPath);
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 // Defaults to the dev output (dist/). `yarn desktop:built` points this at build/ so the desktop

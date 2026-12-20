@@ -34,7 +34,7 @@ type ConversionComparison = {
   first: { conversions: number; visits: number };
   second: { conversions: number; visits: number };
 };
-type Workflow = Plan | DispatchPlan | CsvAuditPlan | ConversionComparison | {kind:"instagram_campaign"; followRequested?:true} | {kind:"reddit_campaign"; topic?:"sewer bids"} | {kind:"calculate";expression:string};
+type Workflow = Plan | DispatchPlan | CsvAuditPlan | ConversionComparison | {kind:"sf_junk_hauler_count"} | {kind:"instagram_campaign"; followRequested?:true} | {kind:"reddit_campaign"; topic?:"sewer bids"} | {kind:"calculate";expression:string};
 type Row = {handle:string;service:string;area:string;source:string;origin:string};
 
 // Recognize requests whose constraints and required outputs are fully represented in the plan.
@@ -177,6 +177,42 @@ function compareConversionRates({ first, second }: ConversionComparison) {
     "%**. The second rate is **" + comparison + "**.", artifactUrl:undefined };
 }
 
+const sfJunkHaulerCountRequest = /^(?:please )?(?:(?:find(?: out)?|count|tell me) )?how many (?:junk[ -](?:haul(?:ing)?|removal)|junk removal and hauling) (?:companies|businesses|providers|services)(?: are there| are based| are registered)? (?:in|within) (?:san francisco|sf|sfo)[.!?]?$/i;
+const sfBusinessRegistry = "https://data.sf.gov/Economy-and-Community/Registered-Business-Locations-San-Francisco/g8m3-pdis";
+
+async function countRegisteredJunkHaulers(signal: AbortSignal) {
+  const query = new URLSearchParams({
+    $select: "count(distinct certificate_number) as companies",
+    $where: [
+      "upper(city) = 'SAN FRANCISCO'", "state = 'CA'",
+      "dba_end_date IS NULL", "location_end_date IS NULL", "administratively_closed IS NULL",
+      "upper(dba_name) LIKE '%JUNK%'",
+      "(upper(dba_name) LIKE '%HAUL%' OR upper(dba_name) LIKE '%REMOVAL%' OR upper(dba_name) LIKE '%CLEANOUT%')"
+    ].join(" AND ")
+  });
+  const source = "[DataSF business register](" + sfBusinessRegistry + ")";
+  try {
+    const response = await fetch("https://data.sfgov.org/resource/g8m3-pdis.json?" + query,
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(6500)]) });
+    if (!response.ok) throw new Error("Registry HTTP " + response.status);
+    const rows: unknown = await response.json();
+    const value = Array.isArray(rows) && rows.length === 1 ? rows[0]?.companies : undefined;
+    if (typeof value !== "string" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+      throw new Error("Invalid registry count");
+    }
+    const count = Number(value);
+    return { success:true, artifactUrl:undefined, summary:
+      "**" + count + (count === 1 ? " active registered business" : " active registered businesses") +
+      "** matched the junk-hauling name filter in San Francisco. " +
+      "I counted distinct business accounts with a San Francisco address and a trade name containing “junk” plus “hauling,” “removal,” or “cleanout.” " +
+      "Companies with other trade names or based outside the city may also serve San Francisco. " + source };
+  } catch {
+    signal.throwIfAborted();
+    return { success:false, artifactUrl:undefined, summary:
+      "I couldn't verify the count from San Francisco’s business registry on this attempt. " + source };
+  }
+}
+
 const campaignFollowRequest = /^(?:please |better )?find (?:some )?(?:new )?15 (?:new )?(?:(?:bay area )?home[ -]services? (?:instagram )?profiles?|(?:instagram )?profiles? (?:for )?home[ -]services?) (?:and|then) follow them(?: on instagram)?(?: today)?(?: (?:from|in|form) (?:the )?bay area)?(?: today)?[.!?]?$/i;
 
 // This campaign source only supports preparing a review batch. Leave other
@@ -195,6 +231,7 @@ export function fastPlan(task:string, history: Array<{role:string;text:string}> 
   }
   const reddit = /^Prepare the Bay Area Reddit campaign draft(?: about (sewer bids))?[.!]?$/i.exec(request);
   if (reddit) return {kind:"reddit_campaign",...(reddit[1]?{topic:"sewer bids" as const}:{})};
+  if (sfJunkHaulerCountRequest.test(request)) return {kind:"sf_junk_hauler_count"};
   const structured = conversionComparisonPlan(request) ?? dispatchPlan(request) ?? csvAuditPlan(request);
   if (structured) return structured;
   const text=currentBrowserRequest(task).toLowerCase().replace(/\s+/g," ").replace(/[.!?]+$/,"").trim();
@@ -380,6 +417,7 @@ export async function executeFast(plan:Workflow,dir:string,signal:AbortSignal,se
   if (plan.kind === "dispatch") return solveDispatch(plan);
   if (plan.kind === "conversion_comparison") return compareConversionRates(plan);
   if (plan.kind === "csv_audit") return auditCsv(plan,signal,workspace);
+  if (plan.kind === "sf_junk_hauler_count") return countRegisteredJunkHaulers(signal);
   if(plan.kind==="calculate"){
     try{return {success:true,summary:runCalculation(plan.expression),artifactUrl:undefined};}
     catch{return {success:false,summary:"I couldn't evaluate that arithmetic expression. Check the numbers and operators.",artifactUrl:undefined};}

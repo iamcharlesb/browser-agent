@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { open, readFile, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
+import { EXPLICIT_BROWSER_REQUEST } from "./browserIntent";
 
 export const INSTAGRAM_ORIGIN = "https://www.instagram.com";
 export type InstagramKind = "follow" | "like" | "comment";
@@ -48,11 +49,23 @@ function commentText(value: unknown): string {
   return value;
 }
 
+/** Public business discovery can run before any signed-in Instagram work. */
+export function publicInstagramResearchQuery(request: string): string | undefined {
+  if (EXPLICIT_BROWSER_REQUEST.test(request) ||
+      /\b(?:sign[ -]?in|log[ -]?in|open instagram|use instagram(?:['’]s)? search|(?:do not|don't|never) (?:use|search) the web)\b/i.test(request)) return;
+  if (!/^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:find|list|identify|research|get|look up)\b/i.test(request) ||
+      !/\binstagram\b/i.test(request) ||
+      !/\b(?:compan(?:y|ies)|business(?:es)?|contractors?|providers?|studios?|firms?)\b/i.test(request)) return;
+  const discovery = request.split(/\s+that (?:have|has|publish)\b|,\s*(?:list each|include|and follow)\b|\s+(?:and|then) follow\b|[.!?](?:\s|$)/i,1)[0]
+    .replace(/^(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:find|list|identify|research|get|look up)\s+(?:\d+\s+)?/i,"").trim();
+  if (discovery) return discovery.slice(0,170) + (/\binstagram\b/i.test(discovery) ? "" : " official website Instagram");
+}
+
 export function instagramResearchScope(input: { task: string; botName?: string; profileId?: string; skillId?: string; scheduleId?: string }, history: string, scheduledBatch: boolean): boolean {
   const instagram = /\b(?:instagram|ig followers)\b/i;
   const growth = /\b(?:growth|grow|engage\w*|followers|research|propos\w*|queue|draft|shortlist|campaign)\b/i;
   const continuation = /^(?:please\s+)?(?:approve|run|resume|continue|follow|like|comment|yes|go ahead)\b/i;
-  return scheduledBatch || input.profileId === "instagram" || input.skillId === "Instagram_Follower_Growth" ||
+  return scheduledBatch || Boolean(publicInstagramResearchQuery(input.task)) || input.profileId === "instagram" || input.skillId === "Instagram_Follower_Growth" ||
     /^instagram follower growth$/i.test(input.botName || "") ||
     (instagram.test(input.task) && (Boolean(input.scheduleId) || growth.test(input.task) ||
       (input.profileId === "marketing" && /\b(?:follow|like|comment)\b/i.test(input.task)))) ||
