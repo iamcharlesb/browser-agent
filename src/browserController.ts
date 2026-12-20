@@ -1,5 +1,7 @@
 /** Browser operations and state capture, backed by Playwright for Node. */
 
+import { executeInstagramProposal } from "./instagramExecution";
+import type { InstagramProposal } from "./instagramQueue";
 import type { ViewInspection } from "./findingEvidence";
 import { isCssSelector } from "./actionEffect";
 import {envInteger} from "./runtimeConfig";
@@ -353,6 +355,13 @@ export function detectVerificationChallenge(): boolean {
     }
   }
   return false;
+}
+
+export const INSTAGRAM_RELATIONSHIP_LABEL = /^(Following|Requested)(?:\s+Down chevron icon)?$/i;
+
+export function instagramRelationshipStatus(label: string): "Following" | "Requested" | undefined {
+  const match = INSTAGRAM_RELATIONSHIP_LABEL.exec(label.trim());
+  if (match) return match[1].toLowerCase() === "following" ? "Following" : "Requested";
 }
 
 export class BrowserActionError extends Error {
@@ -1409,6 +1418,11 @@ export class BrowserController {
     await this.waitForIdle(undefined, 160);
   }
 
+  async runInstagramProposal(item: InstagramProposal, origin: string) {
+    const page = await this.ensureActivePage();
+    return executeInstagramProposal(page, item, origin, this.config.navigationTimeoutMs, this.config.actionTimeoutMs);
+  }
+
   /** Bind a follow to the observed profile header, even if approval took a while. */
   async followInstagramProfile(markId: number, handle: string): Promise<"Following" | "Requested"> {
     const page = await this.ensureActivePage();
@@ -1425,10 +1439,10 @@ export class BrowserController {
       .and(page.locator(`[data-pilo-target="${mark.targetId}"]`));
     if (await button.count() !== 1 || !sameProfile()) throw new BrowserActionError("Refresh the profile and use its own Follow button.");
     await button.click({timeout:this.config.actionTimeoutMs});
-    const status = header.getByRole("button", {name:/^(Following|Requested)$/});
+    const status = header.getByRole("button", {name:INSTAGRAM_RELATIONSHIP_LABEL});
     await status.waitFor({state:"visible", timeout:this.config.actionTimeoutMs});
-    const label = (await status.innerText()).trim();
-    if (!sameProfile() || (label !== "Following" && label !== "Requested"))
+    const label = instagramRelationshipStatus(await status.innerText());
+    if (!sameProfile() || !label)
       throw new BrowserActionError("Could not verify the profile status.");
     return label;
   }

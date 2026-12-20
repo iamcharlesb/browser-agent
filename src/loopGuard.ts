@@ -81,7 +81,7 @@ export class LoopGuard {
       throw new CircuitBreakerTriggered(`Maximum step budget of ${this.maxSteps} steps exceeded.`);
     }
     const elapsed = this.elapsedSeconds();
-    if (elapsed > this.maxDurationSeconds) {
+    if (elapsed >= this.maxDurationSeconds) {
       throw new CircuitBreakerTriggered(
         `Maximum time budget of ${this.maxDurationSeconds.toFixed(0)}s exceeded (elapsed ${elapsed.toFixed(0)}s).`
       );

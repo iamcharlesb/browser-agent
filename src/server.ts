@@ -1,12 +1,15 @@
 import { usageBudget } from "./usageBudget";
 import {researchDerivationHandler,parseResearchDerivation,type ResearchDerivationFiles} from './researchDerivation';
 import { agentSkills, pickAgentSkill, readAgentSkill } from "./agentSkills";
+import { INSTAGRAM_ORIGIN, InstagramQueue, instagramResearchScope } from "./instagramQueue";
 import {instagramBatchHandler,parseInstagramBatchFiles,requestedInstagramBatchFiles,type InstagramBatchFiles} from './instagramBatch';
 import { LocalSignIn, isLoopbackRequest, LOCAL_USER, LOCAL_COOKIE, LOCAL_SESSION_SECONDS } from "./localSignIn";
 import { BROWSER_OPT_OUT, externalChromeEndpoint, IN_APP_BROWSER_REQUEST, requestedBrowserTarget } from "./browserIntent";
 import { isSameOriginRequest, requestRejection } from "./requestSecurity";
 import { handleRecordingRequest } from "./screenRecording";
 import { handleTerminalRequest } from "./terminalRoutes";
+import { fastPlan, executeFast } from "./fastWorkflows";
+import { followScheduleReply, pausedRunReply } from "./runEconomy";
 import { envInteger, defaultModel } from "./runtimeConfig";
 import { providerApi, providerCatalog, providerDefinition, providerDefinitions, providerKey, providerModel, providerURL } from "./providerRegistry";
 import { readPlaybookPage } from "./agentProfile";
@@ -135,6 +138,14 @@ import {
 
 const STATIC_DIR = join(__dirname, "..", "static");
 const ENV_FILE = process.env.BROWSER_AGENT_ENV_FILE || join(DATA_ROOT, ".env");
+// Only loopback is accepted as an override, for controlled browser fixtures.
+const instagramOrigin = /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(process.env.BROWSER_AGENT_INSTAGRAM_FIXTURE_ORIGIN || "")
+  ? new URL(process.env.BROWSER_AGENT_INSTAGRAM_FIXTURE_ORIGIN!).origin : INSTAGRAM_ORIGIN;
+const instagramQueue = new InstagramQueue(
+  join(DATA_ROOT, ".browser-agent-instagram-queue.json"), instagramOrigin,
+  envInteger("BROWSER_AGENT_INSTAGRAM_DAILY_LIMIT", 15, 1, 100),
+  envInteger("BROWSER_AGENT_INSTAGRAM_PACING_MS", 30_000, 1, 86_400_000)
+);
 const SCHEDULE_FILE = join(DATA_ROOT, ".browser-agent-schedules.json");
 const USAGE_FILE = join(DATA_ROOT, ".browser-agent-usage.json");
 /** Per-bot durable learning KB (intents / mistakes / learnings). Local JSON only. */
@@ -154,6 +165,7 @@ const inFlightObserverReviews = new Set<string>();
 const workflowOrchestrator = new WorkflowOrchestrator(join(DATA_ROOT, ".browser-agent-workflows"));
 const browserProfiles = new BrowserProfiles(join(DATA_ROOT, ".browser-agent-profiles"));
 let switchingBrowserProfile = false;
+let serverStopping = false;
 function usesNativeDesktopBrowser(): boolean {
   return embeddedBrowserAvailable() && !managedChromeEnabled();
 }
@@ -454,6 +466,8 @@ interface ScheduledTask {
   recurrenceType?: "interval" | "daily";
   timeZone?: string;
   localTime?: string;
+  endsAt?: string;
+  paused?: boolean;
   status: "scheduled" | "queued" | "running" | "completed" | "failed";
   lastResult?: string;
   lastRunAt?: string;
@@ -499,10 +513,33 @@ const runSlots = new RunSlots(envInteger("BROWSER_AGENT_MAX_CONCURRENT_RUNS", 4,
  * run made unrelated text, design and coding bots queue behind each other, and let a coordinator
  * hold the slot its own consulted specialist was waiting for.
  */
+function isInstagramResearch(body: RunRequestBody, grant = scheduleGrantFor(body)): boolean {
+  const history = (body.conversationTurns || []).filter(turn => turn.role === "user").slice(-3).map(turn => turn.text).join("\n");
+  return instagramResearchScope({ ...body, task: currentBrowserRequest(body.task) }, history, Boolean(grant?.instagramBatch));
+}
+
+function interactivePlan(body:RunRequestBody) {
+  if(body.workflowId || body.discussionId || body.specialist || body.finalSynthesis ||
+    body.researchDerivation || body.skillId || body.eventName || body.huddleParticipantIds?.length ||
+    process.env.BROWSER_AGENT_FAST_WORKFLOWS==="0")return;
+  const plan = fastPlan(body.task, body.scheduleId ? [] : body.conversationTurns);
+  // Keep the existing read-only CSV prep and lead export shortcuts. Proposal work uses the queue tool.
+  if (isInstagramResearch(body) && plan?.kind !== "leads" &&
+      (plan?.kind !== "instagram_campaign" || plan.followRequested)) return;
+  if (body.scheduleId) return (plan?.kind === "instagram_campaign" && !plan.followRequested) || plan?.kind === "reddit_campaign" ? plan : undefined;
+  return !body.botName || body.botName === "Pilo" ? plan : undefined;
+}
+function localStatusReply(body: RunRequestBody) {
+  const history = body.conversationTurns || [];
+  return pausedRunReply(body.task, history) || followScheduleReply(body.task, history, schedules);
+}
+
 function slotResource(body: RunRequestBody, specialist = false): RunResource {
   const base = { botName: body.conversationId || body.botName, interactionMode: body.interactionMode };
   if (specialist || body.specialist || body.interactionMode === "chat") return { ...base, browser: false };
+  if (interactivePlan(body)) return { ...base, browser:false };
   if (body.scheduleId) return { ...base, browser: scheduleGrantFor(body)?.browser === true };
+  if (!body.workflowId && !body.discussionId && !body.finalSynthesis && localStatusReply(body)) return { ...base, browser:false };
   if (requestedBrowserTarget(body.task, body.conversationTurns)) return { ...base, browser: true };
   const memory = getBotSessionMemory(body.conversationId || body.botName?.trim() || "default");
   const url = activeSession ? activeSession.controller.currentUrl() : "about:blank";
@@ -557,6 +594,13 @@ const asyncAgentQueue = new AsyncAgentQueue<RunRequestBody>(
         if (completed.status === "failed") throw new Error(completed.error);
       }
       if (!result.success) throw new Error(result.summary || "Agent run failed.");
+      // Deterministic workflows return before the agent runner's terminal event handler.
+      const scheduled = job.input.scheduleId ? schedules.find(item => item.id === job.input.scheduleId) : undefined;
+      if (scheduled?.status === "running") {
+        scheduled.lastResult = redactSecrets(result.summary);
+        advanceSchedule(scheduled,true);
+        await saveSchedules();
+      }
     } catch (error) {
       if (job.input.scheduleId) {
         const scheduled = schedules.find(item => item.id === job.input.scheduleId);
@@ -667,14 +711,24 @@ interface ModelUsage {
   completionTokens: number;
   totalTokens: number;
   calls: number;
+  today?: {date:string; calls:number; tokens:number; usd:number; unknown:number; estimated:boolean};
 }
+
+function localDay() { return new Date().toLocaleDateString("en-CA"); }
 
 let usageByModel: Record<string, ModelUsage> = {};
 let usageSaveTimer: NodeJS.Timeout | null = null;
 
-function recordUsage(model: string, promptTokens: number, completionTokens: number, totalTokens: number): void {
+function recordUsage(model: string, promptTokens: number, completionTokens: number, totalTokens: number, cost?:unknown): void {
   const current = usageByModel[model] ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0, calls: 0 };
+  const date=localDay();
+  const day=current.today?.date===date ? current.today : {date,calls:0,tokens:0,usd:0,unknown:0,estimated:false};
+  const rate=MODEL_PRICING_PER_MILLION[model];
+  const reported=typeof cost==="number" && Number.isFinite(cost) && cost>=0 ? cost : undefined;
+  const amount=reported ?? (rate ? (promptTokens*rate.input+completionTokens*rate.output)/1e6 : undefined);
   usageByModel[model] = {
+    today:{date,calls:day.calls+1,tokens:day.tokens+(totalTokens || promptTokens+completionTokens),
+      usd:day.usd+(amount??0),unknown:day.unknown+Number(amount===undefined),estimated:day.estimated || (reported===undefined && !!rate)},
     promptTokens: current.promptTokens + promptTokens,
     completionTokens: current.completionTokens + completionTokens,
     totalTokens: current.totalTokens + totalTokens,
@@ -708,7 +762,7 @@ function usageSnapshot(): {
       ? (usage.promptTokens / 1_000_000) * pricing.input + (usage.completionTokens / 1_000_000) * pricing.output
       : null;
     if (estimatedCostUsd !== null) totalEstimatedCostUsd += estimatedCostUsd;
-    return { model, ...usage, estimatedCostUsd };
+    return { model, ...usage, today:usage.today?.date===localDay()?usage.today:undefined, estimatedCostUsd };
   });
   return { byModel, totalPromptTokens, totalCompletionTokens, totalTokens, totalEstimatedCostUsd, budget: usageBudget(byModel) };
 }
@@ -818,18 +872,29 @@ function buildScheduledTask(input: Record<string, unknown>, options: { allowGran
   if (risk.blocked || unapproved.length > 0) {
     throw new Error(risk.reason ?? "Scheduled tasks cannot include financial transactions or unapproved external side effects.");
   }
-  if ((input.scheduleType === "daily" || recurrenceMinutes !== null) && input.costApproved !== true) {
+  const modelId = typeof input.model === "string" ? input.model : defaultModel();
+  const ollama = providerDefinition("ollama");
+  const endpoint = ollama && providerURL(ollama);
+  const guaranteedLocal = resolveModel(modelId).provider === "ollama" && !!endpoint &&
+    /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(endpoint) &&
+    !/[:\-]cloud\b/i.test(modelId.replace(/^ollama:/i,""));
+  if ((input.scheduleType === "daily" || recurrenceMinutes !== null) && !guaranteedLocal && input.costApproved !== true) {
     throw new Error("Recurring schedules may consume paid model tokens. Ask the user to explicitly approve recurring API usage before creating one.");
   }
   const trigger = parseTrigger(input.trigger);
   if (trigger && input.scheduleType === "once") throw new Error("A change trigger needs a daily or interval schedule to check it.");
   const conversationId = parsePiloConversationId(input.conversationId);
   const skillId = conversationId && typeof input.skillId === "string" ? input.skillId.slice(0, 100) : undefined;
-  const extras = { conversationId, skillId, ...(typeof input.model==="string"?{model:input.model}:{}), ...(input.reasoningEffort?{reasoningEffort:selectedReasoningEffort(typeof input.model==="string"?input.model:defaultModel(),input.reasoningEffort)}:{}), browserProfileId: browserProfiles.active().id, ...(trigger ? { trigger } : {}), ...(grant ? { grant } : {}) };
+  const deadline = input.endsAt === undefined ? undefined : new Date(String(input.endsAt));
+  if (deadline && (!Number.isFinite(deadline.getTime()) || deadline.getTime() <= Date.now())) {
+    throw new Error("endsAt must be a future date.");
+  }
+  const extras = { conversationId, skillId, ...(deadline ? {endsAt:deadline.toISOString()} : {}), ...(typeof input.model==="string"?{model:input.model}:{}), ...(input.reasoningEffort?{reasoningEffort:selectedReasoningEffort(typeof input.model==="string"?input.model:defaultModel(),input.reasoningEffort)}:{}), browserProfileId: browserProfiles.active().id, ...(trigger ? { trigger } : {}), ...(grant ? { grant } : {}) };
   let nextRunAt: Date;
   if (recurrenceType === "daily") {
     const localTime = typeof input.localTime === "string" ? input.localTime : "";
     nextRunAt = nextDailyOccurrence(timeZone, localTime);
+    if (deadline && nextRunAt > deadline) throw new Error("The first run would fall after the schedule cutoff.");
     return {
       id: randomUUID(), botName, expertise, task, nextRunAt: nextRunAt.toISOString(),
       recurrenceMinutes: null, recurrenceType, timeZone, localTime, status: "scheduled", ...extras
@@ -838,6 +903,7 @@ function buildScheduledTask(input: Record<string, unknown>, options: { allowGran
   // An interval watch without a start time takes its baseline a minute from now.
   nextRunAt = input.runAt == null && recurrenceMinutes !== null ? new Date(Date.now() + 60_000) : new Date(String(input.runAt ?? ""));
   if (!Number.isFinite(nextRunAt.getTime()) || nextRunAt.getTime() <= Date.now()) throw new Error("runAt must be a future date.");
+  if (deadline && nextRunAt > deadline) throw new Error("The first run would fall after the schedule cutoff.");
   if (recurrenceMinutes !== null && (!Number.isFinite(recurrenceMinutes) || recurrenceMinutes < 5)) {
     throw new Error("recurrenceMinutes must be at least 5 minutes.");
   }
@@ -853,10 +919,21 @@ async function persistAndArmSchedule(schedule: ScheduledTask): Promise<void> {
   armSchedule(schedule);
 }
 
+function closeExpiredSchedule(schedule: ScheduledTask): boolean {
+  if (!schedule.endsAt) return false;
+  const cutoff = Date.parse(schedule.endsAt);
+  if (Math.max(Date.now(),Date.parse(schedule.nextRunAt)) <= cutoff) return false;
+  schedule.status = "completed";
+  if (!schedule.lastResult) schedule.lastResult = "Schedule cutoff reached.";
+  void saveSchedules().catch(error => console.warn("Could not save schedule cutoff:",redactSecrets(String(error))));
+  return true;
+}
+
 function armSchedule(schedule: ScheduledTask): void {
   const existing = scheduleTimers.get(schedule.id);
   if (existing) clearTimeout(existing);
-  if(schedule.stopReason||['completed','failed'].includes(schedule.status))return;
+  if (schedule.paused || schedule.stopReason || ['completed','failed'].includes(schedule.status)) return;
+  if (closeExpiredSchedule(schedule)) return;
   const delay = Math.max(0, new Date(schedule.nextRunAt).getTime() - Date.now());
   const timer = setTimeout(() => void executeSchedule(schedule.id), Math.min(delay, 2_147_000_000));
   scheduleTimers.set(schedule.id, timer);
@@ -865,7 +942,8 @@ function armSchedule(schedule: ScheduledTask): void {
 async function executeSchedule(id: string): Promise<void> {
   const schedule = schedules.find((item) => item.id === id);
   if (!schedule) return;
-  if(schedule.stopReason||['completed','failed'].includes(schedule.status))return;
+  if (schedule.paused || schedule.stopReason || ['completed','failed'].includes(schedule.status)) return;
+  if (closeExpiredSchedule(schedule)) return;
   if (schedule.status === "running") return;
   if ((schedule.browserProfileId || "default") !== browserProfiles.active().id) {
     schedule.status = "queued"; schedule.lastResult = "Waiting for the browser profile selected when this schedule was created.";
@@ -1215,6 +1293,9 @@ function continueCoordinatorDiscussion(discussionId: string, update: string, for
 type RunPromise = Promise<AgentResult> & { runId: string };
 function validateRunModel(body: RunRequestBody): void {
   const model = body.model || defaultModel();
+  if (!discussionTargets(body).length && (interactivePlan(body) ||
+      (!body.scheduleId && !body.workflowId && !body.discussionId && !body.specialist && !body.finalSynthesis &&
+        localStatusReply(body)))) return;
   const issue = modelConfigurationIssue(model);
   if (issue) throw Object.assign(new Error(issue), { code: "model_not_configured", provider: resolveModel(model).provider });
   if (resolveModel(model).provider === "local" && discussionTargets(body).length) {
@@ -1268,6 +1349,9 @@ function resolveRunSkill(body: RunRequestBody): string | undefined {
 }
 
 function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?: number; discussionId?: string; consultationId?: string; specialist?: boolean; finalSynthesis?: boolean } = {}): RunPromise {
+  const scheduleGrant = scheduleGrantFor(body);
+  const instagramResearch = isInstagramResearch(body, scheduleGrant);
+  const instagramProfile = browserProfiles.active().id;
   // Preserve original conversation/job IDs and grants; inherited work uses the combined role.
   if (marketingBot.isLegacy({name:body.botName,profileId:body.profileId})) body = { ...body, profileId:"marketing" };
   if (body.scheduleId && !body.scheduleId.startsWith("handoff-")) {
@@ -1369,7 +1453,9 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
     };
     let externalController: BrowserController | undefined;
     try {
-      const target = slot.browser && !body.scheduleId && !options.specialist && !options.finalSynthesis
+      const localReply = !body.scheduleId && !body.workflowId && !options.discussionId && !options.specialist && !options.finalSynthesis
+        ? localStatusReply(body) : undefined;
+      const target = !localReply && slot.browser && !body.scheduleId && !options.specialist && !options.finalSynthesis
         ? requestedBrowserTarget(body.task, body.conversationTurns) : undefined;
       const endpoint = target?.external ? externalChromeEndpoint(target.profile) : undefined;
       let scopeBlock: string | undefined;
@@ -1410,8 +1496,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       }
       const existingUrl = externalController?.currentUrl() ?? (!isTextOnly && activeSession ? activeSession.controller.currentUrl() : "about:blank");
       const priorBrowserScope = getBotSessionMemory(botKey);
-      const scheduleGrant = scheduleGrantFor(body);
-      const batchFiles=scheduleGrant?.instagramBatch || (!body.scheduleId&&!body.workflowId&&!options.specialist&&!options.finalSynthesis
+      const batchFiles=!instagramResearch && (!body.scheduleId&&!body.workflowId&&!options.specialist&&!options.finalSynthesis
         ? requestedInstagramBatchFiles(currentBrowserRequest(body.task)) : undefined);
       const explicitBrowserRequest = Boolean(target) || browserWorkRequested(body.task, existingUrl, body.interactionMode, priorBrowserScope.browserRequested === true, priorBrowserScope.browserOffered === true, body.conversationTurns);
       const browserOptOut = BROWSER_OPT_OUT.test(currentBrowserRequest(body.task));
@@ -1424,7 +1509,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         (!body.scheduleId || scheduleGrant?.browser === true);
       if (!internalContinuation) { priorBrowserScope.browserRequested = explicitBrowserRequest || Boolean(activeSession && existingUrl !== "about:blank"); priorBrowserScope.browserOffered = false; }
       const recheck = RECHECK_REQUEST.test(currentBrowserRequest(body.task));
-      const needsBrowserImmediately = browserAllowed && Boolean(slot.browser) && explicitBrowserRequest && (recheck || socialWorkspace(body.task,body.conversationTurns) !== undefined || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
+      const needsBrowserImmediately = !localReply && browserAllowed && Boolean(slot.browser) && explicitBrowserRequest && (recheck || socialWorkspace(body.task,body.conversationTurns) !== undefined || BROWSER_CONTINUATION.test(currentBrowserRequest(body.task)) || requiresInitialBrowserState(body.task, existingUrl, body.interactionMode));
       let initialBrowserError: string | undefined;
 
       if (!externalController && !activeSession && needsBrowserImmediately) {
@@ -1526,6 +1611,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         const discussion = options.discussionId ? botDiscussions.get(options.discussionId) : undefined;
         if (discussion) discussion.taskContext = taskMemoryContext(taskMemory);
       }
+      let knowledge = await loadKnowledge(KNOWLEDGE_DIR, learningBotId);
       let memoryWrites = Promise.resolve();
       let workflowTrace: string[] = [];
       let runbookSaved = false;
@@ -1551,10 +1637,37 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
             .catch(error => console.warn("Task memory save failed:", (error as Error).message));
         }
       };
+      const plan = !options.discussionId && !options.specialist && !options.finalSynthesis ? interactivePlan(body) : undefined;
+      if(plan){
+        const started=Date.now();
+        const timeout=AbortSignal.timeout((body.maxDurationSeconds || envInteger("BROWSER_AGENT_MAX_DURATION_SECONDS",900))*1000);
+        const signal=AbortSignal.any([timeout,run.abortController.signal]);
+        const output=await executeFast(plan,ARTIFACTS_DIR,signal);
+        signal.throwIfAborted();
+        const step={type:"step",step:1,toolName:plan.kind==="csv_audit"?"workspace_file":plan.kind==="leads"||plan.kind==="instagram_campaign"?"research_batch":"calculate",
+          ok:output.success || !!output.artifactUrl,message:output.summary.split("\n")[0],artifactUrl:output.artifactUrl};
+        rememberRunEvent(step);
+        publishRunEvent(run,step);
+        const reply={success:output.success,summary:output.summary,stepsTaken:1,elapsedSeconds:(Date.now()-started)/1000,
+          terminationReason:output.success?"local_workflow":"local_incomplete"};
+        const event={type:"terminal",...reply};
+        rememberRunEvent(event);
+        publishRunEvent(run,event);
+        await memoryWrites;
+        return reply;
+      }
+      if (localReply) {
+        const paused = Boolean(pausedRunReply(body.task, body.conversationTurns || []));
+        const reply = {success:!paused,summary:localReply,stepsTaken:0,elapsedSeconds:0,terminationReason:paused ? "local_incomplete" : "schedule_status"};
+        const event = {type:"terminal",...reply};
+        rememberRunEvent(event);
+        publishRunEvent(run,event);
+        await memoryWrites;
+        return reply;
+      }
       const attachedFiles = await loadChatAttachments(CHAT_ATTACHMENTS_DIR, body.task);
       if (body.scheduleId && attachedFiles.some(file => file.type === "image")) throw new Error("Image analysis is available in attended chats; save its textual lesson as a runbook for scheduled tasks.");
       const taskImages = await attachmentImages(ARTIFACTS_DIR, attachedFiles);
-      let knowledge = await loadKnowledge(KNOWLEDGE_DIR, learningBotId);
       const attachedSources: string[] = [];
       if (!knowledge.entries.some(entry => entry.title === "Search Console property discovery")) {
         knowledge=saveKnowledge(knowledge,{kind:"runbook",title:"Search Console property discovery",source:"Built-in UI procedure: search.google.com/search-console",text:"Preconditions: verify the intended Google account and exact requested site. A welcome or Add a website screen is not proof that no properties exist. Open the property selector, inspect its domains, select the exact matching property, and verify the property/account header. Then inspect Performance or the requested report. Report a permission or missing-data blocker only after testing the intended property. Never switch to another account or add a property merely to bypass missing access."});
@@ -1629,9 +1742,9 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       const resolvedSkillId = resolveRunSkill(body);
 
       const statusSnapshot = coordinationStatus(body);
-      const wantsFullCoordination =
-        /\b(?:bot|bots|roster|job|jobs|schedule|schedules|workflow|huddle|delegate|consult|status|running|queued)\b/i.test(body.task) ||
-        statusSnapshot.jobs.some((job) => job.status === "running" || job.status === "queued");
+      const wantsFullCoordination = Boolean(options.discussionId || body.workflowId) ||
+        /\b(?:bot|bots|roster|job|jobs|schedule|schedules|workflow|huddle|delegate|consult|status|running|queued)\b/i
+          .test(currentBrowserRequest(body.task));
       const workspaceStatusLine = wantsFullCoordination
         ? "ACTUAL WORKSPACE STATUS (read-only runtime records): " + JSON.stringify(statusSnapshot)
         : `WORKSPACE STATUS: ${statusSnapshot.jobs.length} recorded job(s), ${statusSnapshot.schedules.length} schedule(s), ${statusSnapshot.roster.length} saved bot(s). Call knowledge_base(action="read", id="workspace:bots") if full details are needed.`;
@@ -1665,6 +1778,17 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
       const derivation = body.researchDerivation && !body.scheduleId && !options.specialist && !options.finalSynthesis ? await researchDerivationHandler(WORKSPACE_ROOT,body.researchDerivation) : undefined;
       const orchestrator = new AgentOrchestrator({
         onResearchDerivation: derivation,
+        instagramResearch,
+        unattended: Boolean(body.scheduleId),
+        onInstagramProposal: instagramResearch && !options.specialist && !options.finalSynthesis ? async input => {
+          try {
+            if (run.cancelled || run.abortController.signal.aborted) throw new Error("The research run has stopped.");
+            const item = await instagramQueue.propose(instagramProfile, input);
+            return { ok: true, message: JSON.stringify({ id: item.id, kind: item.kind, target: item.target, status: item.status }) };
+          } catch (error) {
+            return { ok: false, message: redactSecrets((error as Error).message) };
+          }
+        } : undefined,
         onRequestBrowser: browserAllowed ? async()=>{
           if(run.cancelled||run.abortController.signal.aborted)throw new Error('Run stopped before browser acquisition.');
           runSlots.acquireBrowser(run.id);
@@ -1692,11 +1816,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         initialBrowserStateRequired: needsBrowserImmediately,
         browserHistory: needsBrowserImmediately && !body.scheduleId && !internalContinuation ? body.conversationTurns || [] : undefined,
         skillId: resolvedSkillId,
-        onInstagramBatch: batchFiles && (!body.scheduleId || scheduleGrant?.browser&&scheduleGrant.outward)
-          ? instagramBatchHandler(WORKSPACE_ROOT,batchFiles,run.id,async reason=>{
-            const schedule=schedules.find(item=>item.id===body.scheduleId);
-            if(schedule){schedule.stopReason=redactSecrets(reason);schedule.lastResult=schedule.stopReason;schedule.status=reason==='Lead list exhausted.'?'completed':'failed';await saveSchedules();}
-          },Boolean(body.scheduleId)) : undefined,
+        onInstagramBatch: batchFiles ? instagramBatchHandler(WORKSPACE_ROOT, batchFiles, run.id, () => {}, false) : undefined,
         onWorkflowPlan: async input => {
           try {
             if (body.scheduleId || options.specialist || body.workflowId) return { ok: false, message: "Workflow planning is unavailable in unattended, specialist or workflow runs." };
@@ -1763,7 +1883,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
               return {ok:true,message:JSON.stringify({botName:name,text:text.slice(offset,offset+1200),nextOffset:offset+1200<text.length?offset+1200:null,note:"Historical context only; current runtime permissions win."})};
             }
             if (input.id === "workspace:bots" && action === "read") return { ok: true, message: JSON.stringify(coordinationStatus(body)) };
-            if (options.specialist && action === "save") return { ok: false, message: "Consultations can read saved work but cannot change knowledge or create ongoing work." };
+            if ((options.specialist || instagramResearch) && action === "save") return { ok: false, message: "This run can read saved work. Use the assigned proposal tool to save Instagram actions." };
             if (typeof input.id === "string" && input.id.startsWith("project:")) {
               const id = input.id.slice("project:".length);
               if (!/^[0-9a-f-]{36}$/.test(id) || !knowledge.entries.some(entry => entry.source === `User-selected project ${id}`)) return { ok: false, message: "This project was not attached to this bot. Select the project folder in this chat first." };
@@ -1840,7 +1960,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
               event.model,
               Number(event.promptTokens ?? 0),
               Number(event.completionTokens ?? 0),
-              Number(event.totalTokens ?? 0)
+              Number(event.totalTokens ?? 0), event.cost
             );
           }
           // If the standby controller was started mid-run by a tool call, promote it to activeSession
@@ -1935,15 +2055,15 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         },
         // Scheduled/unattended runs never get run_terminal_command or workspace_file write/append
         // at all (filtered out of the model's tool list below) - nobody is present to approve them.
-        allowPrivilegedTools: !body.scheduleId && !options.specialist && !options.finalSynthesis,
-        allowBrowserInteraction: !recheck && (!body.scheduleId || scheduleGrant?.browser === true) && !options.finalSynthesis,
+        allowPrivilegedTools: !instagramResearch && !body.scheduleId && !options.specialist && !options.finalSynthesis,
+        allowBrowserInteraction: !instagramResearch && !recheck && (!body.scheduleId || scheduleGrant?.browser === true) && !options.finalSynthesis,
         allowBrowserTools: browserAllowed,
         allowBotDelegation: !body.workflowId && !options.finalSynthesis && !options.specialist,
         consultationOnly: Boolean(options.specialist),
         finalAnswerOnly: Boolean(options.finalSynthesis),
         // The shield grants standing approval independently of execution mode, never for a scheduled run -
         // nobody is watching those, so they stay research-and-draft only.
-        standingApproval: effectiveAutoApprove && !body.scheduleId,
+        standingApproval: !instagramResearch && effectiveAutoApprove && !body.scheduleId,
         scheduleTimeZone: body.scheduleTimeZone,
         onScheduleTask: async (input) => {
           try {
@@ -1995,7 +2115,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         onTerminalApproval: body.scheduleId
           ? (scheduleGrant?.outward ? scheduledApproval(run, scheduleGrant) : undefined)
           : (details) => canAutoApprove(effectiveAutoApprove, details.approvalKind) ? true : onTerminalApproval(run, details.approvalId),
-        scheduledOutwardLimit: body.scheduleId && scheduleGrant?.outward ? scheduleGrant.maxOutwardActions : undefined,
+        scheduledOutwardLimit: !instagramResearch && body.scheduleId && scheduleGrant?.outward ? scheduleGrant.maxOutwardActions : undefined,
         abortSignal: run.abortController.signal,
         // "Stop" used to be cosmetic: it told the UI the run had ended while the loop kept calling
         // the model and clicking the page. The orchestrator now polls this before every step.
@@ -2734,6 +2854,47 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
   const rejection = requestRejection(req, url.pathname, HOST, PORT);
   if (rejection) { sendJson(res, 403, { detail: rejection }); return; }
   if (await handleRecordingRequest(req, res, url, ARTIFACTS_DIR)) return;
+  if (req.method === "GET" && url.pathname === "/api/instagram/queue") {
+    const profile = browserProfiles.active();
+    res.setHeader("Cache-Control", "no-store");
+    sendJson(res, 200, { profile: profile.id, profileName: profile.name, mode: activeSessionMode, proposals: await instagramQueue.list(profile.id) });
+    return;
+  }
+  const instagramRequest = /^\/api\/instagram\/queue\/([a-f0-9-]+)\/(review|run)$/.exec(url.pathname);
+  if (req.method === "POST" && instagramRequest) {
+    try {
+      const input = (await readJsonBody(req)) as Record<string, unknown> | null;
+      const profile = browserProfiles.active().id;
+      if (!input || input.profile !== profile || switchingBrowserProfile) throw new Error("The browser profile changed. Reopen Instagram queue.");
+      const [, id, action] = instagramRequest;
+      if (action === "review") {
+        sendJson(res, 200, { proposal: await instagramQueue.review(profile, id, input) });
+        return;
+      }
+      if (input.mode !== activeSessionMode) throw new Error("The browser mode changed. Reopen Instagram queue.");
+      if (serverStopping) throw new Error("Pilo is shutting down.");
+      const reservation = randomUUID();
+      const mode = activeSessionMode;
+      runSlots.acquire(reservation, { botName: "Instagram queue", browser: true });
+      let controller: BrowserController | undefined;
+      const existing = activeSession?.controller;
+      try {
+        const proposal = await instagramQueue.run(profile, id, input.revision, async item => {
+          if (serverStopping) throw new Error("Pilo is shutting down.");
+          controller = existing?.sessionMode === mode ? existing : new BrowserController(browserSessionConfig(mode, { headless: true }));
+          return controller.runInstagramProposal(item, instagramQueue.origin);
+        });
+        sendJson(res, 200, { proposal });
+      } finally {
+        if (controller && controller !== existing) await controller.close().catch(() => undefined);
+        runSlots.release(reservation);
+        asyncAgentQueue.resume();
+      }
+    } catch (error) {
+      sendJson(res, 409, { detail: redactSecrets((error as Error).message) });
+    }
+    return;
+  }
   if (req.method === "GET" && url.pathname === "/api/skills") {
     sendJson(res, 200, { skills: agentSkills() }); return;
   }
@@ -3276,6 +3437,8 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
       runBotName: currentRun?.botName ?? null,
       activeDiscussions: [...botDiscussions.values()].filter(item => ["consulting", "synthesizing"].includes(item.controller.phase))
         .map(item => ({ coordinator:item.coordinator.botName, ...item.controller.snapshot() })),
+      runEconomyEnabled: true,
+      fastWorkflowsEnabled: process.env.BROWSER_AGENT_FAST_WORKFLOWS!=="0",
       maxConcurrentRuns: runSlots.limit,
       activeRuns: runSlots.list().filter(slot => recentRuns.has(slot.id)).map(slot => {
         const run = recentRuns.get(slot.id)!;
@@ -4150,6 +4313,28 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     return;
   }
 
+  if (req.method === "PUT" && /^\/api\/schedules\/[^/]+\/pause$/.test(url.pathname)) {
+    if (!isSameOriginRequest(req)) { sendJson(res,403,{detail:"Schedule changes must come from this app."}); return; }
+    const id = decodeURIComponent(url.pathname.split("/")[3]);
+    const schedule = schedules.find(item => item.id === id);
+    if (!schedule) { sendJson(res,404,{detail:"Schedule not found."}); return; }
+    try {
+      const body = await readJsonBody(req) as {paused?:unknown};
+      if (typeof body.paused !== "boolean") throw Error("paused must be a boolean.");
+      if (schedule.status === "running") throw Error("Wait for the current run to finish before changing its schedule.");
+      schedule.paused = body.paused;
+      if (!schedule.paused && schedule.recurrenceType === "daily" && schedule.timeZone && schedule.localTime) {
+        schedule.nextRunAt = nextDailyOccurrence(schedule.timeZone,schedule.localTime).toISOString();
+      }
+      armSchedule(schedule);
+      await saveSchedules();
+      sendJson(res,200,{schedule});
+    } catch (error) {
+      sendJson(res,400,{detail:(error as Error).message});
+    }
+    return;
+  }
+
   if (req.method === "PUT" && /^\/api\/schedules\/[^/]+\/grant$/.test(url.pathname)) {
     const id = decodeURIComponent(url.pathname.split("/")[3]);
     const schedule = schedules.find(item => item.id === id);
@@ -4551,6 +4736,7 @@ const server = createServer((req, res) => {
 });
 
 async function gracefulShutdown(): Promise<void> {
+  serverStopping = true;
   for (const run of recentRuns.values()) {
     if (!activeRunPromises.has(run.id)) continue;
     run.cancelled = true;

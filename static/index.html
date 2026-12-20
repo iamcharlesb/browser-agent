@@ -3756,6 +3756,14 @@ dialog.modal-dialog::backdrop {
   font-weight: 600;
   cursor: pointer;
 }
+#instagram-queue-button { width: auto; padding: 0 8px; }
+#instagram-queue-modal { width: min(620px, calc(100vw - 24px)); }
+#instagram-queue-list { max-height: 60dvh; overflow-y: auto; }
+.instagram-queue-item { border-top: 1px solid var(--border); padding: 14px 2px; overflow-wrap: anywhere; }
+.instagram-queue-item h3 { margin: 0 0 6px; font-size: 15px; }
+.instagram-queue-item p { margin: 8px 0; }
+.instagram-queue-item textarea { width: 100%; font: inherit; }
+.instagram-queue-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 #browser-profiles-modal .modal-inner {
   display: grid;
   gap: 18px;
@@ -5458,9 +5466,23 @@ body {
 .tasks-table th, .tasks-table td { padding:12px; border-bottom:1px solid var(--border); vertical-align:top; }
 .tasks-table td:first-child { min-width:220px; max-width:480px; white-space:normal; overflow-wrap:anywhere; }
 #tasks-permissions { margin-top:24px; font-size:13px; }
-#model-choice-modal { width:min(92vw,420px); }
+#model-choice-modal { width:min(92vw,460px); }
+#model-choice-modal .composer-engine-wrap { display:block; width:100%; max-width:none; }
+#composer #choose-model-button { width:auto; max-width:min(230px,48vw); height:32px; padding:0 10px; gap:6px; display:flex; border-radius:18px; font-weight:500; font-size:12px; border:1px solid var(--border); background:transparent; }
+#model-kind { font-weight:650; }
+#model-name { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#choose-model-button[data-mode="Cloud"] #model-kind { color:#ad570d; }
+#choose-model-button[data-mode="Local"] #model-kind { color:#14804b; }
+#model-shortcuts { display:grid; gap:6px; margin-top:12px; }
+#model-shortcuts button { display:flex; align-items:center; justify-content:space-between; text-align:left; padding:10px 12px; background:transparent; border:1px solid var(--border); border-radius:10px; color:inherit; cursor:pointer; gap:8px; }
+#model-shortcuts button[aria-pressed=true], #model-shortcuts button:hover, #composer #choose-model-button:hover { background:var(--blue-soft); border-color:var(--blue); }
+#model-shortcuts small { color:var(--muted); white-space:nowrap; }
+#model-shortcuts strong { overflow-wrap:anywhere; }
+#model-usage-today { display:block; font-size:12px; margin-top:8px; line-height:1.5; font-variant-numeric:tabular-nums; }
+@container (max-width: 385px) { #model-name { max-width:58px; } }
+
 #model-choice-modal label { display:block; margin:16px 0 7px; font-size:13px; color:var(--muted); }
-#model-choice-modal #composer-reasoning-select, #model-choice-modal #composer-model-select, #model-choice-modal #agent-engine-select { position:static; opacity:1; width:100%; height:38px; padding:8px; border:1px solid var(--border); border-radius:8px; appearance:auto; }
+#model-choice-modal #composer-reasoning-select, #model-choice-modal #composer-model-select, #model-choice-modal #agent-engine-select { position:static; opacity:1; width:100%; height:38px; padding:8px; border:1px solid var(--border); border-radius:8px; appearance:auto; -webkit-appearance:auto; -moz-appearance:auto; font-weight:400; }
 .model-choice-note { font-size:12px; color:var(--muted); margin-top:18px; }
 
 
@@ -5756,6 +5778,7 @@ body {
         <button id="stop-run-btn" class="header-pill-btn danger" hidden title="Stop current bot run" aria-label="Stop current bot run">
           <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
         </button>
+        <button type="button" id="instagram-queue-button" class="header-pill-btn">Instagram queue</button>
         <div class="topbar-segmented" role="group" aria-label="Workspace panels">
           <button id="toggle-terminal-btn" class="header-pill-btn" title="Local Terminal (⌘J)" aria-label="Toggle Local Terminal">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -6085,7 +6108,7 @@ body {
                 </div>
               </div>
               <button type="button" id="auto-approve-toggle" class="composer-action approval-action" aria-label="Approve for me" title="Asking before sensitive actions (terminal commands, file writes, financial/external tasks). Click to auto-approve instead."><span id="auto-approve-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 19 6v5c0 4.4-2.7 7.8-7 10-4.3-2.2-7-5.6-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="composer-action-label" aria-hidden="true">Approve for me</span></button>
-              <button type="button" id="choose-model-button" class="composer-action" title="Choose model" aria-label="Choose model" aria-haspopup="dialog">⚡</button>
+              <button type="button" id="choose-model-button" class="composer-action" title="Choose model" aria-label="Choose model" aria-haspopup="dialog"><span id="model-kind">Model</span><span id="model-name"></span>⌄</button>
               <button type="button" id="voice-button" aria-label="Start voice input" title="Start voice input">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6"/></svg>
               </button>
@@ -6573,16 +6596,30 @@ body {
   <p id="pilo-skill-status" role="status"></p>
   <button type="button" class="btn-primary" id="pilo-skill-apply">Apply</button>
 </div></dialog>
-<dialog id="model-choice-modal" class="modal-dialog" aria-labelledby="model-choice-title" closedby="any"><div class="modal-inner"><div class="modal-header"><h2 id="model-choice-title">Choose model</h2><button type="button" class="modal-close" data-close-modal="model-choice-modal" aria-label="Close">✕</button></div><label for="agent-engine-select">Execution engine</label>              <div class="header-engine-switch composer-engine-wrap" title="Agent execution engine">
-                <select id="agent-engine-select" class="header-engine-select" aria-label="Agent execution engine">
-                  <option value="openai-sdk">Open AI</option>
-                  <option value="cheap">Pilo Agent</option>
-                </select>
-              </div>
-<label for="composer-model-select">Model</label>
+<dialog id="instagram-queue-modal" class="modal-dialog" aria-labelledby="instagram-queue-title">
+  <div class="modal-inner">
+    <div class="modal-header">
+      <h2 id="instagram-queue-title">Instagram queue</h2>
+      <button type="button" class="modal-close" data-close-modal="instagram-queue-modal" aria-label="Close">✕</button>
+    </div>
+    <p id="instagram-queue-profile" class="model-choice-note"></p>
+    <p id="instagram-queue-status" role="status"></p>
+    <div id="instagram-queue-list"></div>
+  </div>
+</dialog>
+<dialog id="model-choice-modal" class="modal-dialog" aria-labelledby="model-choice-title" closedby="any"><div class="modal-inner"><div class="modal-header"><h2 id="model-choice-title">Choose model</h2><button type="button" class="modal-close" data-close-modal="model-choice-modal" aria-label="Close">✕</button></div><p class="model-choice-note">Applies to your next messages across chats. Existing schedules keep their saved settings.</p>
+<div id="model-shortcuts"></div>
+<label for="composer-model-select">All models</label>
               <div class="model-choice-field"><select id="composer-model-select" aria-label="Choose model" title="Choose model">
 <option value="local-engine">Local Engine</option>
 </select></div>
+<output id="model-usage-today" aria-live="polite"></output>
+<label for="agent-engine-select">Agent runner · independent of model billing</label>              <div class="header-engine-switch composer-engine-wrap" title="Agent execution engine">
+                <select id="agent-engine-select" class="header-engine-select" aria-label="Agent execution engine">
+                  <option value="openai-sdk">Standard (OpenAI SDK)</option>
+                  <option value="cheap">Pilo Agent (compact)</option>
+                </select>
+              </div>
 <label for="composer-reasoning-select">Reasoning effort</label><select id="composer-reasoning-select" aria-label="Reasoning effort"><option value="">Provider default</option></select><p class="model-choice-note">Available levels depend on the model. Higher effort can take longer and use more tokens. Your selection applies to the next task.</p></div></dialog>
 <!-- Schedule Task Modal -->
 <dialog id="schedule-modal" class="modal-dialog" closedby="any" aria-labelledby="schedule-modal-title">
@@ -7142,6 +7179,7 @@ body {
       var composerModelSelect = document.getElementById("composer-model-select");
       if (modelSelect) { ensureModelOption(modelSelect, settings.model); modelSelect.value = settings.model; }
       if (composerModelSelect) { ensureModelOption(composerModelSelect, settings.model); composerModelSelect.value = settings.model; }
+      if (typeof showSelectedModel==="function") showSelectedModel();
     }
     if (typeof settings.autoApprove === "boolean") {
       localStorage.setItem("agentFireworksAutoApprove", settings.autoApprove ? "1" : "0");
@@ -12683,7 +12721,7 @@ body {
     if (!list.length) { target.innerHTML = '<p class="tasks-empty">No scheduled tasks yet. Create a task to get started.</p>'; return; }
     target.innerHTML = '<table class="tasks-table"><thead><tr><th>Task</th><th>Bot</th><th>Next run</th><th>Repeat</th><th>Status</th></tr></thead><tbody>' + list.map(function(item) {
       var repeat = item.recurrenceType === "daily" ? "Daily" : item.recurrenceMinutes ? "Every " + item.recurrenceMinutes + " min" : "Once";
-      return '<tr><td>' + esc(item.task) + '</td><td>' + esc(item.botName || "Scheduled Agent") + '</td><td>' + esc(new Date(item.nextRunAt).toLocaleString()) + '</td><td>' + esc(repeat) + '</td><td>' + esc(item.status || "scheduled") + '</td></tr>';
+      return '<tr><td>' + esc(item.task) + '</td><td>' + esc(item.botName || "Scheduled Agent") + '</td><td>' + esc(new Date(item.nextRunAt).toLocaleString()) + '</td><td>' + esc(repeat) + '</td><td>' + esc(item.paused ? "paused" : item.status || "scheduled") + '</td></tr>';
     }).join("") + '</tbody></table>';
   }
   document.getElementById("tasks-new-button").onclick = function() { openScheduleModal(); };
@@ -12863,7 +12901,158 @@ body {
   // Model & Settings
   var modelSelect = document.getElementById("model-select");
   var composerModelSelect = document.getElementById("composer-model-select");
-  document.getElementById("choose-model-button").onclick = function() { document.getElementById("model-choice-modal").showModal(); };
+  var instagramDialog = document.getElementById("instagram-queue-modal");
+  var instagramList = document.getElementById("instagram-queue-list");
+  var instagramStatus = document.getElementById("instagram-queue-status");
+  var instagramBusy = false;
+
+  async function instagramRequest(path, input) {
+    var response = await fetch("/api/instagram/queue" + path, input ? {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    } : { cache: "no-store" });
+    var data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "Instagram queue is unavailable.");
+    return data;
+  }
+
+  async function loadInstagramQueue() {
+    var queue = await instagramRequest("");
+    document.getElementById("instagram-queue-profile").textContent = "Browser profile · " + queue.profileName + " (" + queue.mode + ")";
+    instagramList.replaceChildren();
+    if (!queue.proposals.length) {
+      instagramList.textContent = "Ask your bot to research Instagram and save follow, like, or comment proposals.";
+    }
+    var labels = { pending: "Pending review", approved: "Approved", denied: "Denied", running: "Running",
+      verified: "Verified", already_present: "Already present", uncertain: "Outcome uncertain" };
+    queue.proposals.forEach(function(item) {
+      var row = document.createElement("article");
+      row.className = "instagram-queue-item";
+      var title = document.createElement("h3");
+      title.textContent = item.kind.charAt(0).toUpperCase() + item.kind.slice(1) + " · " + labels[item.status];
+      var link = document.createElement("a");
+      link.href = item.target;
+      link.textContent = item.target;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      var reason = document.createElement("p");
+      reason.textContent = item.reason;
+      row.append(title, link, reason);
+      if (item.detail) {
+        var detail = document.createElement("p");
+        detail.textContent = item.detail;
+        row.append(detail);
+      }
+      var reviewable = item.status === "pending" || item.status === "approved";
+      var draft;
+      if (item.kind === "comment") {
+        draft = document.createElement("textarea");
+        draft.setAttribute("aria-label", "Draft comment");
+        draft.value = item.comment;
+        draft.maxLength = 2200;
+        draft.readOnly = !reviewable;
+        draft.rows = 2;
+        row.append(draft);
+      }
+      var actions = document.createElement("div");
+      actions.className = "instagram-queue-actions";
+      row.append(actions);
+      function button(label, action) {
+        var control = document.createElement("button");
+        control.type = "button";
+        control.className = action === "approve" || action === "run" ? "btn-primary" : "btn-secondary";
+        control.textContent = label;
+        control.onclick = async function() {
+          if (instagramBusy) return;
+          if (draft && draft.value !== item.comment && (action === "approve" || action === "run")) {
+            instagramStatus.textContent = "Save the edited draft before approving or running it.";
+            return;
+          }
+          instagramBusy = true;
+          instagramList.inert = true;
+          instagramStatus.textContent = action === "run" ? "Running the approved action and checking Instagram…" : "Saving…";
+          try {
+            await instagramRequest("/" + encodeURIComponent(item.id) + "/" + (action === "run" ? "run" : "review"), {
+              action: action, revision: item.revision, profile: queue.profile, mode: queue.mode,
+              comment: action === "edit" ? draft.value : undefined
+            });
+            await loadInstagramQueue();
+            instagramStatus.textContent = "";
+          } catch (error) {
+            instagramStatus.textContent = error.message;
+          } finally {
+            instagramBusy = false;
+            instagramList.inert = false;
+          }
+        };
+        actions.append(control);
+      }
+      if (reviewable && draft) button("Save draft", "edit");
+      if (item.status === "pending") button("Approve", "approve");
+      if (reviewable) button("Deny", "deny");
+      if (item.status === "approved") button("Run approved action", "run");
+      instagramList.append(row);
+    });
+  }
+
+  function openInstagramQueue() {
+    if (!instagramDialog.open) instagramDialog.showModal();
+    instagramStatus.textContent = "";
+    loadInstagramQueue().catch(function(error) { instagramStatus.textContent = error.message; });
+  }
+  document.getElementById("instagram-queue-button").onclick = openInstagramQueue;
+
+  document.getElementById("choose-model-button").onclick = function() { showSelectedModel(); loadUsage(); document.getElementById("model-choice-modal").showModal(); };
+  var modelUsageRows = [];
+  function modelInfo(model) {
+    var id=model.id;
+    var provider=(lastModelState.providers||[]).find(function(p){return p.id===model.provider;});
+    var host="";
+    try { host=new URL(provider.baseURL).hostname; } catch (_) {}
+    var onDevice=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(host);
+    var mode=id==="local-engine"?"Tools":model.provider==="claude-cli"?"CLI":
+      model.provider==="ollama" && onDevice && !/[:\-]cloud\b/.test(id)?"Local":"Cloud";
+    var name=id==="local-engine"?"Local Engine":id.replace(/^ollama:|^qwen\//,"").replace(/-\d{8}$/,"");
+    var via=model.provider==="ollama"?"Ollama":host==="openrouter.ai"?"OpenRouter":model.provider;
+    return {mode:mode,name:name,via:via};
+  }
+  function showSelectedModel(){
+    if(!lastModelState || !modelSelect)return;
+    var id=modelSelect.value || configuredDefaultModel;
+    var models=lastModelState.models||[];
+    var current=models.find(function(m){return m.id===id;})||{id:id,provider:"custom"};
+    var info=modelInfo(current);
+    var button=document.getElementById("choose-model-button");
+    button.dataset.mode=info.mode;
+    document.getElementById("model-kind").textContent=info.mode;
+    document.getElementById("model-name").textContent=info.name;
+    button.title="Choose model · "+info.mode+" · "+id+" · "+info.via;
+    button.setAttribute("aria-label",button.title);
+    var usage=modelUsageRows.find(function(row){return row.model===id || row.model===id.replace(/^ollama:/,"");});
+    var day=usage && usage.today;
+    var note=info.mode==="Cloud"?"Cloud requests may incur charges.":info.mode==="Tools"?"Tools only. No language model.":info.mode==="Local"?"Local endpoint. External tools may still incur charges.":"Uses your CLI account.";
+    if(day) note+=" Tracked today · "+day.calls+" calls · "+formatTokens(day.tokens)+" tokens"+(day.unknown===day.calls?" · cost unavailable":" · "+(day.unknown?"at least ":day.estimated?"~":"")+"$"+day.usd.toFixed(4));
+    if(!day && info.mode==="Cloud") note+=" Daily usage appears here after a tracked call.";
+    document.getElementById("model-usage-today").textContent=note;
+    var shortcuts=document.getElementById("model-shortcuts");
+    var choices=models.filter(function(m){return m.provider==="ollama" || m.id===id || m.provider==="compatible";});
+    choices.sort(function(a,b){return Number(modelInfo(b).mode==="Local")-Number(modelInfo(a).mode==="Local");});
+    var key=JSON.stringify([id,choices.map(function(m){return [m.id,modelInfo(m)];})]);
+    if(shortcuts.dataset.key===key)return;
+    shortcuts.dataset.key=key;
+    shortcuts.replaceChildren();
+    choices.slice(0,5).forEach(function(m){
+      var item=modelInfo(m), row=document.createElement("button");
+      row.type="button";row.title=m.id;row.setAttribute("aria-pressed",String(m.id===id));
+      var label=document.createElement("strong"), hint=document.createElement("small");
+      label.textContent=(m.id===id?"✓ ":"")+item.name;
+      hint.textContent=item.via+" · "+(item.mode==="Cloud"?"Cloud $":item.mode);
+      row.append(label,hint);
+      row.onclick=function(){composerModelSelect.value=m.id;composerModelSelect.dispatchEvent(new Event("change"));document.getElementById("model-choice-modal").close();};
+      shortcuts.appendChild(row);
+    });
+  }
   var lastModelState = null;
   var providerSetupDirty = false;
   function loadProviderSetup(providerId) {
@@ -12881,6 +13070,7 @@ body {
     document.getElementById(id).addEventListener("input", function() { providerSetupDirty = true; });
   });
   function updateExecutionModelNotice() {
+    showSelectedModel();
     if (!lastModelState) return;
     var id = modelSelect.value || configuredDefaultModel;
     var entry = (lastModelState.models || []).find(function(model) { return model.id === id; });
@@ -12911,7 +13101,9 @@ body {
       (state.models || []).slice().sort(function(a,b) { return String(a.provider).localeCompare(String(b.provider)) || String(a.version || "").localeCompare(String(b.version || ""),undefined,{numeric:true}) || String(a.label || a.id).localeCompare(String(b.label || b.id)); }).forEach(function(model) {
         var option = document.createElement("option");
         option.value = model.id;
-        option.textContent = model.label || model.id;
+        var info = modelInfo(model);
+        var label = (model.label || model.id).replace(/^Other OpenAI-compatible API\b/, info.via === "compatible" ? "Other OpenAI-compatible API" : info.via);
+        option.textContent = info.mode+" · "+label;
         if(model.version){var key=model.provider+":"+model.version;if(!groups[key]){groups[key]=document.createElement("optgroup");groups[key].label=(model.provider==="openai"?"OpenAI · GPT ":model.provider+" · ")+model.version;select.appendChild(groups[key]);}groups[key].appendChild(option);}else select.appendChild(option);
       });
       ensureModelOption(select, selected);
@@ -13059,6 +13251,7 @@ body {
     fetch("/api/usage")
       .then(readResponse)
       .then(function(data) {
+        if(typeof showSelectedModel==="function"){modelUsageRows=data.byModel||[];showSelectedModel();}
         var budget = data.budget || {
           estimateComplete: !(data.byModel || []).some(function(row) { return row.totalTokens > 0 && row.estimatedCostUsd == null; }),
           unpricedTokens: (data.byModel || []).reduce(function(n,row) { return n + (row.estimatedCostUsd == null ? row.totalTokens : 0); },0)

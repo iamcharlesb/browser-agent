@@ -278,13 +278,44 @@ export function pageReadRecovery(text:string,requestedUrl:string,finalUrl:string
 /** Reads public page text and image sources, or reports a direct image response. */
 export async function fetchUrlText(raw: string, signal?: AbortSignal): Promise<string> {
   const maxChars = envInteger("BROWSER_AGENT_FETCH_CHARS", 6000, 500, 50_000);
-  const { response, url } = await fetchPublic(raw, signal);
+  signal?.throwIfAborted();
+  let source;
+  let networkRecovery = "";
+  try {
+    source = await fetchPublic(raw, signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    const failure = error as NodeJS.ErrnoException & {hostname?: string};
+    if (!["ENOTFOUND", "EAI_AGAIN", "ECONNRESET"].includes(failure.code || "")) throw error;
+    const requested = new URL(raw.trim());
+    let retryUrl = requested.href;
+    if (failure.code === "ENOTFOUND") {
+      if (requested.hostname === failure.hostname && requested.hostname.startsWith("www.") &&
+          requested.hostname.slice(4).includes(".") && requested.protocol === "https:" &&
+          !requested.port && !requested.search) {
+        requested.hostname = requested.hostname.slice(4);
+        retryUrl = requested.href;
+      } else {
+        throw new Error(failure.message + ". This hostname did not resolve. Use a different published source for the same fact.");
+      }
+    }
+    try {
+      source = await fetchPublic(retryUrl, signal);
+      networkRecovery = retryUrl === new URL(raw.trim()).href
+        ? "\nRecovered after one retry of a transient network error."
+        : "\nRecovered using the hostname without www. Verify the returned page identifies the intended source.";
+    } catch (retryError) {
+      signal?.throwIfAborted();
+      throw new Error(failure.message + `. One recovery attempt failed (${(retryError as Error).message}). Use a different published source for the same fact.`);
+    }
+  }
+  const { response, url } = source;
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}. The page could not be read.`);
   const type = response.headers.get("content-type") || "";
   if (/^image\//i.test(type)) {
     const bytes = (await response.arrayBuffer()).byteLength;
     if (!bytes) throw new Error(`${url} returned an empty image response.`);
-    return `URL: ${url}\nImage response: ${type}\nBytes: ${bytes}\nVisual quality and reuse rights have not been verified; inspect the image and its source license.`;
+    return `URL: ${url}${networkRecovery}\nImage response: ${type}\nBytes: ${bytes}\nVisual quality and reuse rights have not been verified; inspect the image and its source license.`;
   }
   if (!/text\/|json|xml/i.test(type)) throw new Error(`${url} returned ${type || "unknown content"}, not readable text.`);
   const body = (await response.text()).slice(0, 2_000_000);
@@ -295,5 +326,5 @@ export async function fetchUrlText(raw: string, signal?: AbortSignal): Promise<s
   const linkSection = links.length ? `\n\nPublished links (page destinations, not independently verified profiles):\n${links.map(link => `${link.label || "Link"}: ${link.url}`).join("\n")}` : "";
   const imageSection = images.length ? `\n\nImage candidates (not visually reviewed or licensed by this tool):\n${images.join("\n")}` : "";
   const recovery=/html/i.test(type)?pageReadRecovery(text,raw,url.href):'';
-  return `${title ? `Title: ${title}\n` : ""}URL: ${url}${recovery}${linkSection}\n\n${clipped}${imageSection}`;
+  return `${title ? `Title: ${title}\n` : ""}URL: ${url}${networkRecovery}${recovery}${linkSection}\n\n${clipped}${imageSection}`;
 }

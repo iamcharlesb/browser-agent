@@ -192,6 +192,99 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
   const base = `http://127.0.0.1:${uiPort}`;
   try {
     await waitFor(() => fetch(base + "/api/status").then(r => r.json()), value => Boolean(value)).catch(error => { throw new Error(error.message + "\nIsolated server log:\n" + logs); });
+    await t.test("Pilo routes saved research and arithmetic locally even with Ollama selected",async()=>{
+      const before=modelCalls;
+      for(const task of ["calculate 6 * 7","Compare 12 bookings from 200 visits with 21 bookings from 300 visits","list 5 saved Bay Area Instagram plumbers","at what time you are gon to follow hanldes today?"]){
+        const request=await fetch(base+"/api/run",{method:"POST",headers:{"content-type":"application/json",origin:base},
+          body:JSON.stringify({task,botName:"Pilo",model:"ollama:offline-test",interactionMode:"act"})});
+        assert.ok(request.ok,await request.clone().text());
+        const {runId}=await request.json();
+        const terminal=terminalEvents(await fetch(base+"/api/events?runId="+runId).then(r=>r.text())).at(-1);
+        await waitFor(()=>fetch(base+"/api/status").then(r=>r.json()),state=>!state.isRunning);
+        assert.equal(terminal?.stepsTaken,task.startsWith("at what")?0:1,terminal?.summary);
+        assert.match(terminal?.summary,task.startsWith("calculate")?/42/:task.startsWith("Compare")?/6%.*7%.*1 percentage point higher/:task.startsWith("at what")?/No active Instagram/:/0\/5/);
+      }
+      assert.equal(modelCalls,before);
+    });
+    await t.test("scheduled Instagram prep runs locally and same-day retries reuse the verified batch", async()=>{
+      const before=modelCalls;
+      const seedDir=join(dataRoot,"artifacts","instagram-research-500");
+      await mkdir(seedDir,{recursive:true});
+      await writeFile(join(seedDir,"san-jose-home-services-instagram-500.csv"),[
+        "Instagram handle,Instagram URL,Business / source title,Service category,Nearby areas referenced,Source URL,Follow status",
+        "@alpha,https://www.instagram.com/alpha/,Alpha,Plumbing,San Jose,https://example.com/alpha,Pending review",
+        "@beta,https://www.instagram.com/beta/,Beta,Roofing,Oakland,https://example.com/beta,Following"
+      ].join("\n"));
+      const body={botName:"Bay Area Instagram Review",task:"Prepare the next Bay Area Instagram campaign review batch",
+        model:"ollama:offline-test",scheduleType:"once",timeZone:"America/Los_Angeles"};
+      const create=(more:Record<string,unknown>)=>fetch(base+"/api/schedules",{method:"POST",
+        headers:{"content-type":"application/json",origin:base},body:JSON.stringify({...body,...more})});
+      const invalid=await create({runAt:new Date(Date.now()+60000).toISOString(),endsAt:new Date(Date.now()+30000).toISOString()});
+      assert.equal(invalid.status,400);
+      for (const expected of ["saved for review","already saved today"]) {
+        const r=await create({runAt:new Date(Date.now()+250).toISOString()});
+        assert.ok(r.ok,await r.clone().text());
+        const {schedule}=await r.json();
+        const finished=await waitFor(async()=>(await fetch(base+"/api/schedules").then(r=>r.json())).schedules.find((item:any)=>item.id===schedule.id),
+          item=>item?.status==="completed");
+        assert.match(finished.lastResult,new RegExp(expected));
+      }
+      assert.equal(modelCalls,before);
+      const files=(await readdir(join(dataRoot,"artifacts"))).filter(name=>name.startsWith("bay-area-instagram-review-"));
+      assert.equal(files.length,1);
+      const content=await readFile(join(dataRoot,"artifacts",files[0]),"utf8");
+      assert.match(content,/alpha/);
+      assert.doesNotMatch(content,/beta/);
+
+      const original = "better find some new 15 profile home services and follow them today form bay area";
+      const paused = "Requires follow-up. Paused before another model call to stay within the run budget (9 turns, 117449 reported tokens).";
+      const conversationTurns = [
+        {role:"user",text:original}, {role:"agent",text:paused},
+        {role:"user",text:"resume"},
+        {role:"agent",text:"The previous run reached its limit. To resume, name the saved list or the next action."}
+      ];
+      for (const task of [original,"resume"]) {
+        const request = await fetch(base+"/api/run", {method:"POST", headers:{"content-type":"application/json",origin:base},
+          body:JSON.stringify({task,conversationTurns,botName:"Pilo",model:"ollama:offline-test",interactionMode:"act"})});
+        assert.ok(request.ok,await request.clone().text());
+        const {runId} = await request.json();
+        const terminal = terminalEvents(await fetch(base+"/api/events?runId="+runId).then(r=>r.text())).at(-1);
+        await waitFor(()=>fetch(base+"/api/status").then(r=>r.json()),state=>!state.isRunning);
+        assert.equal(terminal?.success,false);
+        assert.equal(terminal?.stepsTaken,1);
+        assert.match(terminal?.summary,/1\/15 sourced Instagram candidates already saved today/);
+        assert.match(terminal?.summary,/performed 0 follows/);
+        assert.ok(terminal?.summary.includes(files[0]));
+      }
+      assert.equal(modelCalls,before);
+    });
+    await t.test("model shortcuts show local and cloud routes and switch both selectors",async()=>{
+      const browser=await chromium.launch({headless:true});
+      try{
+        const page=await browser.newPage({viewport:{width:1120,height:830}});
+        await page.route("**/api/usage",route=>route.fulfill({json:{byModel:[{model:"qwen/test-cloud",today:{tokens:850,calls:2,usd:0.001,unknown:0}}]}}));
+        await page.route("**/api/status",async route=>{
+          const response=await route.fetch();
+          const data=await response.json();
+          data.models.push({provider:"ollama",id:"ollama:local-small"},{provider:"compatible",id:"qwen/test-cloud"});
+          data.providers.unshift({id:"ollama",baseURL:"http://127.0.0.1:11434/v1"});
+          await route.fulfill({response,json:data});
+        });
+        await page.goto(base);
+        await page.waitForSelector('#composer-model-select option[value="ollama:local-small"]',{state:"attached",timeout:4000});
+        await page.click("#choose-model-button");
+        await page.locator("#model-shortcuts button").filter({hasText:"local-small"}).click({timeout:4000});
+        assert.equal(await page.inputValue("#model-select"),"ollama:local-small");
+        assert.equal(await page.textContent("#model-kind"),"Local");
+        await page.click("#choose-model-button");
+        await page.locator("#model-shortcuts button").filter({hasText:"test-cloud"}).click({timeout:4000});
+        assert.equal(await page.inputValue("#composer-model-select"),"qwen/test-cloud");
+        assert.equal(await page.textContent("#model-kind"),"Cloud");
+        await page.click("#choose-model-button");
+        await page.waitForFunction(()=>document.getElementById("model-usage-today")?.textContent?.includes("850 tokens"),undefined,{timeout:3000});
+        await page.locator("#model-choice-modal").screenshot({path:join(tmpdir(),"pilo-model-check.png")});
+      }finally{await browser.close();}
+    });
     await t.test("clarifying external Chrome does not fall back to Pilo or call a model", async () => {
       const before = modelCalls;
       const request = await fetch(base + "/api/run", {
@@ -216,7 +309,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
     await t.test("on-demand tool availability follows execution permissions independently of task wording",async()=>{
       scenario="on-demand-tools";
       for(const engine of ["cheap","openai-sdk"])for(const [mode,optOut] of [["act",false],["browse",false],["chat",false],["act",true]] as const) {
-        const terminal=await new TerminalClient(base).run({task:(optOut?"Do not use the browser. ":"")+"Do the next item.",botName:"Implicit task "+engine+mode+optOut,interactionMode:mode,agentEngine:engine as "cheap"|"openai-sdk",model:"integration-model"},{signal:AbortSignal.timeout(10000)});
+        const terminal=await new TerminalClient(base).run({task:"You coordinate the Army Bots Army. User request: "+(optOut?"Do not use the browser. ":"")+"Do the next item.",botName:"Implicit task "+engine+mode+optOut,interactionMode:mode,agentEngine:engine as "cheap"|"openai-sdk",model:"integration-model"},{signal:AbortSignal.timeout(10000)});
         assert.equal(terminal.success,true,terminal.summary);
         const allowed=mode!=="chat"&&!optOut;
         assert.equal(onDemandToolNames.includes("list_tabs"),allowed);
@@ -225,6 +318,17 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.ok(onDemandToolNames.includes("run_terminal_command"));
         assert.ok(onDemandContext.includes('browser enabled: '+(allowed?'yes':'no')));
         assert.ok(onDemandContext.includes('engine: '+engine),onDemandContext.slice(0,600));
+        assert.ok(onDemandContext.includes("WORKSPACE STATUS:"));
+        assert.ok(!onDemandContext.includes("ACTUAL WORKSPACE STATUS"), "A queued task does not need a full roster for a browser request.");
+      }
+      for (const engine of ["cheap", "openai-sdk"] as const) {
+        const before = modelCalls;
+        await new TerminalClient(base).run({
+          task:"Use calculate to compare these totals. Use no other tools.",
+          botName:"Explicit calculator scope "+engine, interactionMode:"chat", agentEngine:engine, model:"integration-model"
+        },{signal:AbortSignal.timeout(10000)});
+        assert.ok(modelCalls>before);
+        assert.deepEqual([...onDemandToolNames].sort(),["calculate","fail_task","finish_task"]);
       }
       scenario="repeat";
     });
@@ -1392,7 +1496,7 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.equal(await page.evaluate(() => localStorage.getItem('piloBotIconStyle')), 'colorful');
         assert.equal(modelCalls, callsBeforeBrowsing, "browsing categories and changing icons never starts model work");
 
-        assert.deepEqual(await page.locator('#agent-engine-select option').allTextContents(), ['Open AI', 'Pilo Agent']);
+        assert.deepEqual(await page.locator('#agent-engine-select option').allTextContents(), ['Standard (OpenAI SDK)', 'Pilo Agent (compact)']);
         await page.locator('#choose-model-button').click();
         await page.selectOption('#agent-engine-select', 'openai-sdk');
         await page.locator('#model-choice-modal [data-close-modal]').click();

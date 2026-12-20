@@ -35,10 +35,11 @@ function install(destination = path.join(os.homedir(), 'Desktop', 'Pilo.app')) {
   fs.writeFileSync(executable, `#!/bin/zsh
 export PATH=${quote(path.dirname(process.execPath))}:"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 unset ELECTRON_RUN_AS_NODE
+export BROWSER_AGENT_UI_PORT="${BROWSER_AGENT_UI_PORT:-8766}"
 mkdir -p "$HOME/Library/Logs/Pilo"
 cd ${quote(root)} || exit 1
 (
-${quote(process.execPath)} ${quote(path.join(root, 'scripts/desktop.js'))} >> "$HOME/Library/Logs/Pilo/launcher.log" 2>&1
+${quote(process.execPath)} ${quote(path.join(root, 'scripts/desktopDev.js'))} >> "$HOME/Library/Logs/Pilo/launcher.log" 2>&1
 result=$?
 if [ "$result" -ne 0 ]; then
   /usr/bin/osascript -e 'display alert "Pilo could not start" message "See Library/Logs/Pilo/launcher.log in your home folder for details." as critical'

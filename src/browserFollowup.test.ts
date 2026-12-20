@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { browserWorkRequested, AgentOrchestrator, instagramReferences } from "./promptLoop";
 import { requestedBrowserTarget } from "./browserIntent";
-import type { BrowserController, PageState } from "./browserController";
+import { instagramRelationshipStatus, type BrowserController, type PageState } from "./browserController";
 
 const history = [
   {role:"user", text:"use the in browser"},
@@ -222,7 +222,7 @@ test("Instagram discovery, confirmations and a group follow retain the user's si
 });
 
 for (const engine of ["cheap","openai-sdk"] as const) {
-  for (const scenario of ["Following","Requested","existing","denied","uncertain","fabricated"]) {
+  for (const scenario of ["Following","Requested","existing","denied","uncertain","reconciled","fabricated"]) {
     test(`${engine} Ollama follow checks the target and approval, ${scenario}`,async()=>{
       let url="https://www.instagram.com/unrelated/";
       let calls=0, approvals=0, clicks=0;
@@ -235,7 +235,8 @@ for (const engine of ["cheap","openai-sdk"] as const) {
           clicks++;
           assert.equal(id,1);
           assert.equal(handle,"garden.demo");
-          if(scenario==="uncertain")throw Error("Status not visible");
+          if (scenario === "reconciled") mark.text = "Following";
+          if(scenario==="uncertain" || scenario==="reconciled")throw Error("Status not visible");
           return mark.text=scenario;
         },
         captureState:async()=>({url,title:"Instagram",pageText:"Signed in as @demo_owner",elements:[mark],stateHash:mark.text})
@@ -256,7 +257,7 @@ for (const engine of ["cheap","openai-sdk"] as const) {
       assert.equal(url,"https://www.instagram.com/garden.demo/");
       assert.equal(approvals,["existing","fabricated"].includes(scenario)?0:1);
       assert.equal(clicks,["existing","denied","fabricated"].includes(scenario)?0:1);
-      assert.equal(result.success,["Following","Requested","existing"].includes(scenario),result.summary);
+      assert.equal(result.success,["Following","Requested","existing","reconciled"].includes(scenario),result.summary);
       if (scenario==="existing") assert.equal(calls,0);
       if (clicks) assert.equal(calls,1);
       if (result.success) assert.ok(result.summary.includes(mark.text),result.summary);
@@ -293,4 +294,84 @@ test("Ollama group follows reject unrelated profiles and repeated attempts, pres
   assert.equal(result.success,true);
   assert.match(result.summary,/@one now shows Following/);
   assert.match(result.summary,/@two now shows Requested/);
+});
+
+test("saved Instagram list runs locally even when a cloud model is selected", async () => {
+  let url = "about:blank";
+  const visited: string[] = [];
+  const clicked: string[] = [];
+  const mark = {markId:1,tag:"button",role:"button",text:"Follow",profileHeader:true};
+  const browser = {
+    isStarted:true,sessionMode:"embedded",currentUrl:()=>url,
+    navigate:async (target:string)=>{url=target;visited.push(target);},
+    getElementByMark:()=>mark,
+    followInstagramProfile:async (_mark:number,handle:string)=>{clicked.push(handle);return "Requested";},
+    captureState:async()=>({url,title:"Instagram",pageText:"Profile",elements:[mark],stateHash:url})
+  } as unknown as BrowserController;
+  let modelCalls = 0;
+  let approvals = 0;
+  const result = await new AgentOrchestrator({
+    task:"Can you follow all of them", browser, model:"gpt-6-luna", apiKey:"test-key",
+    browserHistory:[
+      {role:"user",text:"Find 2 saved Bay Area home service Instagram handles and save a CSV"},
+      {role:"agent",text:"2/2 Instagram candidates (2 from saved lists). Profiles have not been checked live.\n@one · roofing\n@two · plumbing\nDownload CSV"}
+    ],
+    fetch:async()=>{modelCalls++;throw Error("Unexpected model call");},
+    onTerminalApproval:async()=>{approvals++;return approvals === 1;}
+  }).run();
+  assert.equal(modelCalls,0);
+  assert.equal(approvals,2);
+  assert.equal(result.success,false);
+  assert.deepEqual(visited,["https://www.instagram.com/one/","https://www.instagram.com/two/"]);
+  assert.deepEqual(clicked,["one"]);
+  assert.match(result.summary,/@one now shows Requested/);
+  assert.match(result.summary,/Remaining: @two/);
+});
+
+test("typo-tolerant local business follow discovery opens Instagram and completes on Ollama", async () => {
+  const prompt = "find a landscape designc ompany in san jose and folow them";
+  assert.equal(browserWorkRequested(prompt, "about:blank", "turbo", false, false, []), true);
+  let url = "about:blank";
+  const visited: string[] = [];
+  const clicked: string[] = [];
+  const mark = {markId:1,tag:"button",role:"button",text:"Follow",profileHeader:true};
+  const browser = {
+    isStarted:true,sessionMode:"embedded",currentUrl:()=>url,getTabs:async()=>[],
+    newTab:async(target:string)=>{url=target;visited.push(target);},
+    navigate:async(target:string)=>{url=target;visited.push(target);},
+    getElementByMark:()=>mark,
+    followInstagramProfile:async(_mark:number,handle:string)=>{clicked.push(handle);return mark.text="Following";},
+    captureState:async()=>({url,title:"Instagram",pageText:"Signed in as @demo_owner",elements:[mark],stateHash:url+mark.text})
+  } as unknown as BrowserController;
+  let calls = 0;
+  const fetch:typeof globalThis.fetch = async () => {
+    calls++;
+    throw new Error("This request must stay on the verified local path.");
+  };
+  const result = await new AgentOrchestrator({
+    task:prompt, browser, browserHistory:[{role:"user",text:"try"},{role:"agent",text:"OK."}],
+    model:"ollama:fixture", apiKey:"fixture", agentEngine:"cheap", fetch, maxSteps:4,
+    resolveLandscapeCandidate:async(area)=>{
+      assert.equal(area,"san jose");
+      return {handle:"design_fixture",service:"landscape design",area:"San Jose",source:"https://example.com/landscape"};
+    },
+    onTerminalApproval:async()=>true
+  }).run();
+  assert.equal(calls,0);
+  assert.deepEqual(visited, ["https://www.instagram.com/design_fixture/"]);
+  assert.deepEqual(clicked, ["design_fixture"]);
+  assert.equal(result.success, true, result.summary);
+  assert.match(result.summary, /@design_fixture now shows Following/);
+});
+
+test("Instagram confirmation recognizes the exact Following control with its chevron label", () => {
+  assert.equal(instagramRelationshipStatus("Following Down chevron icon"), "Following");
+  assert.equal(instagramRelationshipStatus("Requested"), "Requested");
+  assert.equal(instagramRelationshipStatus("22 following"), undefined);
+  assert.equal(instagramRelationshipStatus("Following back"), undefined);
+});
+
+test("do not browse overrides the open Instagram tab and prior browsing history",()=>{
+  assert.equal(browserWorkRequested("Audit the Instagram CSV. Do not browse.", "https://www.instagram.com/", "turbo", true, true,
+    [{role:"user",text:"open Instagram in the browser"}]),false);
 });

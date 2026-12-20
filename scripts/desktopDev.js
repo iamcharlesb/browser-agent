@@ -28,7 +28,7 @@ if (!existsSync(electronBin)) {
 }
 
 console.log("[desktop:dev] Building once before starting watchers...");
-const initialBuild = spawnSync(tscBin, ["-p", "tsconfig.json"], { cwd: projectRoot, stdio: "inherit" });
+const initialBuild = spawnSync(tscBin, ["-p", "tsconfig.json", "--noEmitOnError"], { cwd: projectRoot, stdio: "inherit" });
 if (initialBuild.status !== 0) {
   console.error("[desktop:dev] Initial build failed. Fix the errors above and re-run.");
   process.exit(initialBuild.status ?? 1);
@@ -69,12 +69,6 @@ const sharedEnv = {
   BROWSER_AGENT_NO_OPEN: "1"
 };
 
-console.log(
-  `[desktop:dev] Watching TypeScript → dist/; server + Electron on http://127.0.0.1:${uiPort}` +
-    ` (Google OAuth origin).`
-);
-
-spawnChild("tsc --watch", tscBin, ["-w", "-p", "tsconfig.json", "--preserveWatchOutput"], sharedEnv);
 const electronEnv = { ...sharedEnv, BROWSER_AGENT_SERVER_ENTRY: serverEntry };
 delete electronEnv.BROWSER_AGENT_ATTACH_EXISTING;
 // Avoid Electron's CLI treating an intentional Ctrl+C as an error.

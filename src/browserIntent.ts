@@ -4,7 +4,7 @@ export const EXPLICIT_BROWSER_REQUEST = /\b(?:(?:use|open|check|inspect|read|loo
 /** Explicit request for Pilo's built-in / embedded browser (never external Chrome). */
 export const IN_APP_BROWSER_REQUEST = /\b(?:(?:in[ -]?app|in[ -]?built|built[ -]?in|embedded|internal|in)\s+browser|pilo['’]?s?\s+(?:(?:in[ -]?app|built[ -]?in|embedded|internal)\s+)?browser)\b/i;
 
-export const BROWSER_OPT_OUT = /\b(?:no\s+(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome)|(?:don['’]t|do not|never)\s+(?:open|use|launch|access|control)\s+(?:(?:the|my|your)\s+)?(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome))\b/i;
+export const BROWSER_OPT_OUT = /\b(?:(?:don[\x27’]t|do not|never)\s+browse|no\s+(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome)|(?:don['’]t|do not|never)\s+(?:open|use|launch|access|control)\s+(?:(?:the|my|your)\s+)?(?:(?:in[ -]?app|built[ -]?in|embedded|internal|in)\s*)?(?:browser|chrome))\b/i;
 
 export const RECHECK_REQUEST = /^(?:please\s+)?(?:reaso?n again|think again|reconsider|double[- ]check)(?: please)?[.!? ]*$/i;
 export const BROWSER_CONTINUATION = /^(?:yes(?: sir|,? (?:pls|please))?|yep|yeah|sure|please|ok(?:ay)?|continue|proceed|go ahead|do it|open it|check it|play it|take over|try again|retry|check again|check now|look now|inspect now|now|can you try again)[.!? ]*$/i;

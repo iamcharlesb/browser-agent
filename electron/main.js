@@ -38,6 +38,7 @@ let popoutWindow = null;
 let browserWorkspace = null;
 let browserBroker = null;
 let serverProcess = null;
+let compilerProcess = null;
 let serverPort = null;
 let tray = null;
 let startInBackground = process.argv.includes("--background");
@@ -147,6 +148,22 @@ function startServer(port) {
       console.error(`[server] exited unexpectedly (code=${code}, signal=${signal})`);
     }
     serverProcess = null;
+  });
+}
+
+function startCompiler() {
+  compilerProcess = spawn(process.execPath, [
+    require.resolve("typescript/bin/tsc"), "-p", "tsconfig.json",
+    "--watch", "--noEmitOnError", "--preserveWatchOutput"
+  ], {
+    cwd: PROJECT_ROOT,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    stdio: "inherit"
+  });
+  compilerProcess.on("error", error => console.error("[dev] TypeScript watcher failed:", error.message));
+  compilerProcess.on("exit", (code, signal) => {
+    compilerProcess = null;
+    if (!app.isQuitting) console.error(`[dev] TypeScript watcher stopped (code=${code}, signal=${signal}).`);
   });
 }
 
@@ -338,6 +355,11 @@ function createWindow(port) {
       backgroundThrottling: false
     }
   });
+  if (process.env.BROWSER_AGENT_LIVE_RELOAD === "1") {
+    const devTitle = "Pilo — Development";
+    mainWindow.setTitle(devTitle);
+    mainWindow.on("page-title-updated", event => event.preventDefault());
+  }
 
   mainWindow.once("ready-to-show", () => {
     if (!startInBackground) { mainWindow.maximize(); mainWindow.show(); }
@@ -503,6 +525,7 @@ async function boot() {
   browserBroker = await startBrowserBroker(ensureBrowserWorkspace());
   if (!attachExisting) {
     startServer(serverPort);
+    if (process.env.BROWSER_AGENT_LIVE_RELOAD === "1") startCompiler();
   }
   await waitForServer(serverPort);
   createWindow(serverPort);
@@ -526,6 +549,7 @@ app.whenReady().then(() => ownsInstance ? boot() : undefined).catch((err) => {
 
 app.on("before-quit", () => {
   app.isQuitting = true;
+  compilerProcess?.kill("SIGTERM");
   if (popoutWindow && !popoutWindow.isDestroyed()) popoutWindow.destroy();
   stopServer();
   browserWorkspace?.dispose();

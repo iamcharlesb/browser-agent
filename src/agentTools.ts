@@ -37,6 +37,14 @@ export const ARTIFACTS_DIR = join(DATA_ROOT, "artifacts");
 export const WORKSPACE_ROOT = resolve(process.env.BROWSER_AGENT_WORKSPACE_ROOT || resolve(__dirname, ".."));
 
 export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
+  { type: "function", function: {
+    name: "propose_instagram_action",
+    description: "Save one researched Instagram follow, like, or comment proposal for individual review in Instagram queue. This does not interact with Instagram. Supply the exact observed profile URL for a follow or post/reel URL for a like or comment and explain why it is relevant. For a comment supply the exact draft text.",
+    parameters: { type: "object", properties: {
+      kind: { type: "string", enum: ["follow", "like", "comment"] },
+      target: { type: "string" }, reason: { type: "string" }, comment: { type: "string" }
+    }, required: ["kind", "target", "reason"] }
+  } },
   {type:"function",function:{name:"instagram_batch",description:"Read the assigned Instagram lead list and append observed outcomes to this job's fixed log. No arbitrary paths or shell commands. Use next before browsing, then record after each verified result. Use reconcile to update an existing Uncertain checkpoint only after a fresh read-only reload audit; it never authorizes another click. Never count a click alone. Checkpointed actions are not retried. A Blocked outcome pauses the schedule; an exhausted list completes it.",parameters:{type:"object",properties:{action:{type:"string",enum:["next","record","reconcile"]},handle:{type:"string"},outcome:{type:"string",enum:["Following confirmed","Requested confirmed","Skipped","Uncertain","Blocked"]},evidence:{type:"string"}},required:["action"]}}},
   {type:"function",function:{name:"research_batch",description:"Run a bounded batch of independent public searches or public page reads without Chrome. Split large collections by city and service. Search returns cited findings; fetch preserves published links including footer social profiles. Individual failures retain other results. Save and deduplicate findings incrementally; a search batch is not a completed collection.",parameters:{type:"object",properties:{mode:{type:"string",enum:["search","fetch"]},items:{type:"array",items:{type:"string"},minItems:1,maxItems:envInteger("BROWSER_AGENT_RESEARCH_BATCH_ITEMS",8,1,30),description:"Focused queries for search; exact public http(s) URLs for fetch. Batch size and concurrency follow deployment configuration."}},required:["mode","items"]}}},
   { type: "function", function: { name: "record_screen", description: "Request an actual screen recording of Pilo. Opens the built-in recorder for the user to select/preview the capture source and click Start. Returns a pending request, NOT a completed video. Use action status to retrieve the actual saved WebM artifact after capture. Never substitute an HTML animation for a requested screen recording. Available without browser automation.", parameters: { type: "object", properties: { action: { type: "string", enum: ["request", "status"] }, durationSeconds: { type: "integer", description: "Requested recording length in seconds, default 10; bounded by deployment configuration." } }, required: ["action"] } } },
@@ -329,11 +337,11 @@ export const TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "calculate",
-      description: "Evaluate math, percentage, or analytics expressions.",
+      description: "Evaluate one numeric expression. For percentages use (part / total) * 100. Use the result in your answer.",
       parameters: {
         type: "object",
         properties: {
-          expression: { type: "string" }
+          expression: { type: "string", description: "Math only, for example (18 / 250 - 9 / 150) * 100. Omit labels, assignments, units, and equals signs." }
         },
         required: ["expression"]
       }
@@ -783,8 +791,8 @@ export async function runTerminalCommand(
   return entry;
 }
 
-async function runWebSearch(query: string, signal?: AbortSignal): Promise<string> {
-  const hosted = hostedSearchConfig();
+async function runWebSearch(query: string, signal?: AbortSignal, allowHosted = true): Promise<string> {
+  const hosted = allowHosted ? hostedSearchConfig() : null;
   if (hosted) {
     try {
       return await hostedWebSearch(query, hosted, signal);
@@ -793,25 +801,23 @@ async function runWebSearch(query: string, signal?: AbortSignal): Promise<string
       // Hosted search is optional; a provider outage falls back to the keyless scrape below.
     }
   }
-  return scrapeWebSearch(query);
+  return scrapeWebSearch(query,signal);
 }
 
-async function scrapeWebSearch(query: string): Promise<string> {
-  const results: string[] = [];
-  const q = query.trim();
+const EMPTY_WEB_SEARCH_PREFIX = "No web search results found for ";
 
-  const ddgHtmlTask = (async () => {
-    const out: string[] = [];
+export async function publicSearchHits(q:string, signal?:AbortSignal) {
+    const out: Array<{title:string;href:string;snippet:string}> = [];
     try {
       const htmlRes = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, {
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.any([AbortSignal.timeout(3500), ...(signal ? [signal] : [])]),
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
           "Accept-Language": "en-US,en;q=0.9"
         }
       });
-      if (htmlRes.ok) {
+      if (htmlRes.status === 200) {
         const html = await htmlRes.text();
         const blocks = html.split(/class="result__body"/i).slice(1, 8);
         for (const block of blocks) {
@@ -832,16 +838,23 @@ async function scrapeWebSearch(query: string): Promise<string> {
             const rawSnippet = (snippetMatch?.[1] || snippetMatch?.[2] || "").replace(/<[^>]+>/g, "");
             const snippet = decodeHtmlEntities(rawSnippet).replace(/\s+/g, " ").trim();
             if (title) {
-              out.push(`- **${title}** (${href})\n  ${snippet}`);
+              out.push({title,href,snippet});
             }
           }
         }
       }
     } catch {
-      // ignore
+      signal?.throwIfAborted();
     }
     return out;
-  })();
+}
+
+async function scrapeWebSearch(query: string, signal?:AbortSignal): Promise<string> {
+  const results: string[] = [];
+  const q = query.trim();
+
+  const ddgHtmlTask = publicSearchHits(q,signal).then(hits => hits.map(({title,href,snippet}) =>
+    `- **${title}** (${href})\n  ${snippet}`));
 
   const wikiTask = (async () => {
     const out: string[] = [];
@@ -899,7 +912,7 @@ async function scrapeWebSearch(query: string): Promise<string> {
   }
 
   if (!results.length) {
-    return `Search completed for "${query}" (no external snippets returned; synthesize using your domain knowledge or refine your search query).`;
+    return `${EMPTY_WEB_SEARCH_PREFIX}"${query}". The keyless public search endpoint returned no snippets (it may be rate-limited or challenging automated requests). Do not guess handles or URLs and do not repeat similar web_search queries. Use a saved workspace list, search directly on the target site in the browser if available, or ask the user for a verified handle/URL.`;
   }
   return results.slice(0, 8).join("\n\n");
 }
@@ -926,7 +939,7 @@ const CALC_CONSTANTS: Record<string, number> = {
   E: Math.E
 };
 
-function runCalculation(expression: string): string {
+export function runCalculation(expression: string): string {
   const cleaned = expression.trim();
   if (!cleaned || cleaned.length > 2000) {
     throw new Error("Invalid mathematical expression.");
@@ -1321,7 +1334,7 @@ export async function executeTool(
   toolInput: Record<string, unknown>,
   controller: BrowserController,
   signal?: AbortSignal,
-  runtimeScope?: { allowSearchResults?: boolean }
+  runtimeScope?: { allowSearchResults?: boolean; allowHostedSearch?: boolean }
 ): Promise<ToolExecutionResult> {
   try {
     signal?.throwIfAborted();
@@ -1453,7 +1466,13 @@ export async function executeTool(
       }
       case "web_search": {
         const query = String(toolInput.query ?? "");
-        const searchOutput = await runWebSearch(query, signal);
+        const searchOutput = await runWebSearch(query, signal, runtimeScope?.allowHostedSearch);
+        if (searchOutput.startsWith(EMPTY_WEB_SEARCH_PREFIX)) {
+          return {
+            ok: false, contextClass: "research",
+            message: searchOutput
+          };
+        }
         return {
           ok: true, contextClass: "research",
           message: `Web search results for "${query}":\n${searchOutput}`
@@ -1462,7 +1481,7 @@ export async function executeTool(
       case "research_batch": {
         const mode=String(toolInput.mode||"");
         if(!["search","fetch"].includes(mode))throw new Error("research_batch mode must be search or fetch.");
-        const worker=mode==="search"?runWebSearch:async(url:string,abort?:AbortSignal)=>{
+        const worker=mode==="search"?(query:string,abort?:AbortSignal)=>runWebSearch(query,abort,runtimeScope?.allowHostedSearch):async(url:string,abort?:AbortSignal)=>{
           if(isSearchEngineResultsUrl(url)||isSearchEngineSiteUrl(url))throw new Error(browserSearchBlockedMessage(searchQueryFromNavigateTarget(url)));
           return fetchUrlText(url,abort);
         };

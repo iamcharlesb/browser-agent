@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import dns = require("node:dns/promises");
+import https = require("node:https");
+import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
 import { fetchUrlText, hostedSearchConfig, htmlToText, pageImageCandidates, pageLinkCandidates, researchBatch, pageReadRecovery } from "./webResearch";
 
 test("footer profile links survive text stripping without invented or executable destinations", () => {
@@ -48,6 +52,35 @@ test("page reader refuses local and private network addresses", async () => {
   for (const url of ["http://localhost:8766/api/settings", "http://127.0.0.1/", "http://10.0.0.5/", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:7f00:1]/", "http://[64:ff9b::7f00:1]/", "http://[fe80::1]/", "http://169.254.169.254/latest", "file:///etc/passwd"]) {
     await assert.rejects(fetchUrlText(url), /local|private|http\(s\)/, url);
   }
+});
+
+test("page reader recovers from a missing www record and cites the actual page", async t => {
+  const lookups: string[] = [];
+  t.mock.method(dns, "lookup", async (hostname: string) => {
+    lookups.push(hostname);
+    if (hostname === "www.business.test") {
+      throw Object.assign(new Error("getaddrinfo ENOTFOUND " + hostname), { code: "ENOTFOUND", hostname });
+    }
+    return [{ address: "93.184.216.34", family: 4 }];
+  });
+  const requests: string[] = [];
+  t.mock.method(https, "request", (url: URL, _options: unknown, onResponse: (response: Readable) => void) => {
+    const request = new EventEmitter();
+    return Object.assign(request, { end() {
+      requests.push(url.href);
+      onResponse(Object.assign(Readable.from([Buffer.from("<p>Published business page</p>")]), {
+        statusCode: 200, headers: {"content-type":"text/html"}
+      }));
+    } });
+  });
+  const result = await fetchUrlText("https://www.business.test/about");
+  assert.deepEqual(lookups, ["www.business.test", "business.test"]);
+  assert.deepEqual(requests, ["https://business.test/about"]);
+  assert.match(result, /URL: https:\/\/business\.test\/about\nRecovered using the hostname without www/);
+  assert.match(result, /Published business page/);
+
+  await assert.rejects(fetchUrlText("https://www.business.test/about?ref=123"), /did not resolve/);
+  assert.equal(requests.length, 1);
 });
 
 test("hosted search is skipped when the scrape backend is configured", () => {
