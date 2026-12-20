@@ -1,4 +1,4 @@
-import { envInteger } from "./runtimeConfig";
+import { envFlag, envInteger } from "./runtimeConfig";
 import { currentBrowserRequest } from "./browserIntent";
 
 type Schedule = {paused?:boolean; botName:string; task:string; status:string; nextRunAt:string; lastRunAt?:string; timeZone?:string; grant?:{outward?:boolean}};
@@ -80,6 +80,7 @@ export class RunEconomy {
   private checkpointTurns = 0;
 
   admitSearch(queries: string[]): string | undefined {
+    if (this.uninterrupted) return undefined;
     const pending = new Map(this.searchedTopics);
     let tooSimilar = false;
     for (const query of queries) {
@@ -98,7 +99,8 @@ export class RunEconomy {
   constructor(private cloud:boolean,
     private readonly turnLimit=envInteger("BROWSER_AGENT_CLOUD_TURNS",16),
     private readonly tokenLimit=envInteger("BROWSER_AGENT_CLOUD_TOKENS",120000,1,100000000),
-    private readonly checkpointTurnLimit=envInteger("BROWSER_AGENT_CHECKPOINT_TURNS",10,1,100)) {}
+    private readonly checkpointTurnLimit=envInteger("BROWSER_AGENT_CHECKPOINT_TURNS",10,1,100),
+    private readonly uninterrupted=envFlag("BROWSER_AGENT_UNINTERRUPTED")) {}
 
   useLocalModel() { this.cloud = false; }
 
@@ -139,6 +141,11 @@ export class RunEconomy {
     if (progress && !this.seenCheckpoints.has(progress)) {
       this.seenCheckpoints.add(progress);
       this.checkpointTurns = 0;
+    }
+    if (this.uninterrupted) {
+      this.calls++;
+      if (progress) this.checkpointTurns++;
+      return;
     }
     if (progress && this.checkpointTurns >= this.checkpointTurnLimit) {
       throw new RunLimit("Paused after " + this.checkpointTurns + " model turns without a new verified checkpoint.");

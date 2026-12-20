@@ -19,7 +19,7 @@ import { workspaceCode, guardedCodePatch, isPrivateWorkspacePath } from "./works
 import { resolveWorkspacePath } from "./workspacePaths";
 import { buildTerminalSpawnSpec, terminateTerminalProcessTree } from "./osSandbox";
 import {prepareTerminalEnvironment} from "./terminalEnvironment";
-import { fetchUrlText, hostedSearchConfig, hostedWebSearch, researchBatch } from "./webResearch";
+import { fetchUrlText, hostedSearchConfig, hostedWebSearch, researchBatch, serperSearchConfig, serperWebSearch } from "./webResearch";
 import { collectionReceipt, receiptSummary, validateCsvShape, type CollectionReceipt } from "./researchProgress";
 import { prepareHtmlArtifact, qualityReport } from "./htmlArtifact";
 import {
@@ -792,6 +792,15 @@ export async function runTerminalCommand(
 }
 
 async function runWebSearch(query: string, signal?: AbortSignal, allowHosted = true): Promise<string> {
+  const serper = serperSearchConfig();
+  if (serper) {
+    try {
+      return await serperWebSearch(query, serper, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // Fall through to hosted search or keyless scrape if Serper is unavailable.
+    }
+  }
   const hosted = allowHosted ? hostedSearchConfig() : null;
   if (hosted) {
     try {

@@ -1,4 +1,4 @@
-import {envInteger} from './runtimeConfig';
+import {envFlag, envInteger} from './runtimeConfig';
 export interface CollectionReceipt { path: string; count: number; rows: number; duplicates: number; missingSources: number; confirmedFollowKeys?: string[]; checkpointedFollowHandles?: string[]; kind?: "follow-log" }
 
 /** Count actual CSV records, including quoted commas, escaped quotes and multiline fields. */
@@ -126,7 +126,7 @@ export class ResearchProgress {
     return null;
   }
   admitDiscovery(weight=1):string|null {
-    if(!this.target)return null;
+    if(!this.target || envFlag("BROWSER_AGENT_UNINTERRUPTED"))return null;
     const limit=envInteger('BROWSER_AGENT_RESEARCH_CHECKPOINT_TOOLS',12,1,100);
     if(this.discoveryCalls+weight>limit)return this.checkpoint()+' Discovery checkpoint due. Verify already discovered sources with fetch_url or the live browser, extract canonical profile links, and save increased consolidated CSV progress before more broad searches. Rewriting the same count does not reset this checkpoint. If the sources are genuinely blocked, preserve the partial result and report the limitation.';
     this.discoveryCalls+=weight;return null;

@@ -16,7 +16,8 @@ import { providerDefinition, providerModel, providerURL } from "./providerRegist
 import { DELIVERABLE_BAR, RESPONSE_STYLE } from "./responseStyle";
 import { loadAgentProfile, LoadedProfile } from "./agentProfile";
 import { compactContext, contextCharacters, ContextMessage } from "./contextBudget";
-import { defaultModel, envInteger, modelConfigurationIssue, resolveModel } from "./runtimeConfig";
+import { defaultModel, envFlag, envInteger, modelConfigurationIssue, resolveModel, type ModelApi, type ModelProvider } from "./runtimeConfig";
+import { resolveNativeWebSearchAdapter } from "./nativeWebSearch";
 /** The ReAct orchestrator: observe, evaluate delta, infer, execute, supervise, prune. */
 
 import OpenAI from "openai";
@@ -599,6 +600,8 @@ export class AgentOrchestrator {
   private localContinuationReason?: string;
   private get continuedLocally() { return this.localContinuationReason !== undefined; }
   private readonly startsOnOllama: boolean;
+  private readonly modelProvider: ModelProvider;
+  private readonly modelApi: ModelApi;
   private model: string;
   private readonly useResponsesApi: boolean;
   private readonly useClaudeCli: boolean;
@@ -678,6 +681,8 @@ export class AgentOrchestrator {
     this.economy = new RunEconomy(!isLocalEngineRequested && modelDefinition.provider !== "ollama");
     this.useLocalEngine = isLocalEngineRequested;
     this.startsOnOllama = modelDefinition.provider === "ollama";
+    this.modelProvider = modelDefinition.provider;
+    this.modelApi = modelDefinition.api;
     this.modelConfigurationIssue = modelConfigurationIssue(rawModel, options.apiKey);
     this.useClaudeCli = useClaudeCli;
     this.claudeCliModelAlias = useClaudeCli ? claudeCliModelAlias(rawModel) : undefined;
@@ -710,9 +715,11 @@ export class AgentOrchestrator {
     this.model = connection.model;
     this.useResponsesApi = connection.api === "responses";
     // A loopback Ollama endpoint keeps this continuation inside the same run and approval scope.
+    const ollamaContinuationAllowed = process.env.BROWSER_AGENT_OLLAMA_CONTINUATION !== "0" &&
+      (!envFlag("BROWSER_AGENT_UNINTERRUPTED") || process.env.BROWSER_AGENT_OLLAMA_CONTINUATION === "1");
     if (options.allowPrivilegedTools !== false && !this.unattended &&
         !isLocalEngineRequested && !useClaudeCli && modelDefinition.provider !== "ollama" &&
-        !this.taskImages.length && !isVisualReferenceTask(task) && process.env.BROWSER_AGENT_OLLAMA_CONTINUATION !== "0") {
+        !this.taskImages.length && !isVisualReferenceTask(task) && ollamaContinuationAllowed) {
       const ollama = providerDefinition("ollama");
       const localName = ollama && providerModel(ollama);
       const localURL = ollama && providerURL(ollama);
@@ -1737,17 +1744,18 @@ export class AgentOrchestrator {
       catch (error) { return {ok:false,message:(error as Error).message}; }
     }
     const websiteClone = designMode(this.task) === "clone" && /\b(?:website|html|landing page)\b|instagram\.com\/(?:p|reel)\//i.test(this.extractUserRequestCore()) && !/\b(?:png|jpeg|image output|poster output)\b/i.test(this.extractUserRequestCore());
-    if (websiteClone && !this.designArtifactCreated && ["web_search", "fetch_url"].includes(name) &&
+    if (websiteClone && !this.designArtifactCreated && !envFlag("BROWSER_AGENT_UNINTERRUPTED") && ["web_search", "fetch_url"].includes(name) &&
         this.designResearchCalls >= envInteger("BROWSER_AGENT_DESIGN_RESEARCH_CALLS", 6, 1, 100)) {
       return {ok:false,message:"The initial website-reference research budget is complete. Use the observed reference and assets already retrieved to create the working HTML with create_document now. Open its rendered preview and inspect it. Further research becomes available after the first artifact, for specific verified corrections."};
     }
+    const allowHostedSearch = envFlag("BROWSER_AGENT_UNINTERRUPTED") || (!this.startsOnOllama && !this.continuedLocally);
     if (this.researchCache && (name === "web_search" || name === "fetch_url")) {
       const normalizedKey = name === "web_search"
         ? "web_search:" + String(input.query ?? "").trim().toLowerCase().replace(/\s+/g, " ")
         : "fetch_url:" + String(input.url ?? "").trim();
       const cached = this.researchCache.get(normalizedKey);
       if (cached) return cached;
-      const pending = executeTool(name, input, this.browser, this.abortSignal, {allowHostedSearch:!this.startsOnOllama && !this.continuedLocally}).then(result => {
+      const pending = executeTool(name, input, this.browser, this.abortSignal, {allowHostedSearch}).then(result => {
         if (!result.ok) this.researchCache?.delete(normalizedKey);
         return result;
       }, err => {
@@ -1757,7 +1765,7 @@ export class AgentOrchestrator {
       this.researchCache.set(normalizedKey, pending);
       return pending;
     }
-    if (name !== "click_element") return executeTool(name, input, this.browser, this.abortSignal, {allowSearchResults:taskRequiresLiveSearchResults(this.extractUserRequestCore()),allowHostedSearch:!this.startsOnOllama && !this.continuedLocally});
+    if (name !== "click_element") return executeTool(name, input, this.browser, this.abortSignal, {allowSearchResults:taskRequiresLiveSearchResults(this.extractUserRequestCore()),allowHostedSearch});
     const target = String(input.target ?? "").trim();
     const key = JSON.stringify([this.browser.currentUrl(), target]);
     const failures = this.failedClickTargets.get(key) ?? 0;
@@ -2702,6 +2710,16 @@ export class AgentOrchestrator {
         apiKey: this.resolvedApiKey,
         baseURL: this.resolvedBaseURL,
         useResponses: this.useResponsesApi,
+        nativeWebSearch:
+          !this.continuedLocally &&
+          envFlag("BROWSER_AGENT_NATIVE_WEB_SEARCH") &&
+          (process.env.BROWSER_AGENT_SEARCH_BACKEND || "auto").trim().toLowerCase() !== "scrape"
+            ? resolveNativeWebSearchAdapter(this.modelProvider, this.modelApi)
+            : undefined,
+        onNativeToolCall: (toolName) => {
+          this.attemptedTools.add(toolName);
+          this.emit({ type: "step", step: step + 1, toolName, toolInput: {}, ok: true, message: "Native Responses web search completed." });
+        },
         openAIClient: this.client,
         chatTarget: () => ({
           client:this.client,
@@ -2711,6 +2729,7 @@ export class AgentOrchestrator {
         localContinuationActive: () => this.continuedLocally,
         onModelFailure: error => this.continueOnLocal(error),
         maxSteps: this.maxStepsConfig,
+        maxApiRetries: this.maxApiRetries,
         reasoningEffort:this.requestedReasoningEffort,
         tools: this.toolsForModel,
         shouldAbort: () => this.aborted(),

@@ -15,6 +15,10 @@ if (concurrency && !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/.test(concurrency)) {
   throw new Error("BROWSER_AGENT_TEST_CONCURRENCY must be between 1 and 64.");
 }
 const options = concurrency ? ["--test-concurrency=" + concurrency] : [];
-const result = spawnSync(process.execPath, ["--test", ...options, ...files], { cwd: root, stdio: "inherit" });
+const env = { ...process.env };
+if (!env.BROWSER_AGENT_ENV_FILE) {
+  env.BROWSER_AGENT_ENV_FILE = join(root, ".test-dist", "isolated.env");
+}
+const result = spawnSync(process.execPath, ["--test", ...options, ...files], { cwd: root, stdio: "inherit", env });
 if (result.error) console.error(result.error.message);
 process.exitCode = result.status ?? 1;

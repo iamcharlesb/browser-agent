@@ -232,3 +232,120 @@ test("keyless web_search returns ok:false without inviting query loops when publ
     globalThis.fetch = originalFetch;
   }
 });
+
+test("uninterrupted mode bypasses RunEconomy search, repeat, checkpoint, and cloud budget stops", () => {
+  const guard = new RunEconomy(true, 1, 1000, 1, true);
+  for (let i = 0; i < 12; i++) {
+    assert.equal(guard.admitSearch(['"San Jose" landscape design company Instagram']), undefined);
+    guard.observe({ type: "step", toolName: "web_search", ok: false, message: "No web search results found for query " + i }, "[0,0]");
+    guard.observe({ type: "usage", totalTokens: 50000 }, "[0,0]");
+    guard.observe(turn, "[0,0]");
+  }
+});
+
+test("uninterrupted mode retries transient 503s on cloud and stays off local Ollama", async () => {
+  const { AgentOrchestrator } = await import("./promptLoop");
+  const config = {
+    BROWSER_AGENT_UNINTERRUPTED: "1",
+    BROWSER_AGENT_CLOUD_TURNS: "1",
+    BROWSER_AGENT_CLOUD_TOKENS: "100",
+    BROWSER_AGENT_API_ATTEMPTS: "3",
+    OLLAMA_MODEL: "fixture-local",
+    OLLAMA_BASE_URL: "http://127.0.0.1:11434/v1",
+    COMPATIBLE_BASE_URL: "https://cloud.example/v1",
+    BROWSER_AGENT_MODELS_JSON: JSON.stringify([{ id: "fixture-cloud", provider: "compatible", api: "responses" }])
+  };
+  const previous = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, config);
+  try {
+    const hosts: string[] = [];
+    const result = await new AgentOrchestrator({
+      task: "Calculate 19*19 and report the result",
+      browser: { isStarted: false } as any,
+      model: "fixture-cloud",
+      apiKey: "test-key",
+      baseURL: "https://cloud.example/v1",
+      agentEngine: "openai-sdk",
+      allowBrowserTools: false,
+      maxSteps: 6,
+      fetch: async (input) => {
+        hosts.push(new URL(String(input)).hostname);
+        if (hosts.length === 1) {
+          return Response.json({
+            id: "resp-1", status: "completed",
+            output: [{ type: "function_call", id: "fc1", call_id: "c1", name: "calculate", arguments: JSON.stringify({ expression: "19*19" }) }],
+            usage: { input_tokens: 80000, output_tokens: 100 }
+          });
+        }
+        if (hosts.length === 2) {
+          return Response.json({ error: { message: "Temporary upstream timeout" } }, { status: 503 });
+        }
+        return Response.json({
+          id: "resp-3", status: "completed",
+          output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "19 * 19 = 361." }] }],
+          usage: { input_tokens: 80000, output_tokens: 100 }
+        });
+      }
+    }).run();
+    assert.deepEqual(hosts, ["cloud.example", "cloud.example", "cloud.example"], result.summary);
+    assert.equal(result.success, true, result.summary);
+    assert.match(result.summary, /361/);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("native web_search_preview runs OpenAI Responses research in a single round-trip", async () => {
+  const { AgentOrchestrator } = await import("./promptLoop");
+  const previous = process.env.BROWSER_AGENT_NATIVE_WEB_SEARCH;
+  process.env.BROWSER_AGENT_NATIVE_WEB_SEARCH = "1";
+  try {
+    let calls = 0;
+    let sentTools: Array<{ type?: string; name?: string }> = [];
+    const result = await new AgentOrchestrator({
+      task: "Search the web for 2 Bay Area landscape design studios.",
+      browser: { isStarted: false } as any,
+      model: "gpt-6-luna",
+      apiKey: "test-key",
+      agentEngine: "openai-sdk",
+      allowBrowserTools: false,
+      maxSteps: 6,
+      fetch: async (_input, init) => {
+        calls++;
+        const body = JSON.parse(String(init?.body));
+        sentTools = body.tools || [];
+        return Response.json({
+          id: "resp-oneshot-1",
+          status: "completed",
+          output: [
+            { type: "web_search_call", id: "ws_1", status: "completed" },
+            { type: "message", role: "assistant", content: [{ type: "output_text", text: "1. Andrea Cochran (https://acochran.com/)\n2. Surfacedesign (https://www.sdisf.com/)" }] }
+          ],
+          usage: { input_tokens: 1800, output_tokens: 120 }
+        });
+      }
+    }).run();
+    assert.equal(calls, 1, result.summary);
+    assert.equal(result.success, true, result.summary);
+    assert.equal(sentTools.some((t) => t.type === "web_search_preview"), true);
+    assert.equal(sentTools.some((t) => t.type === "function" && t.name === "web_search"), false);
+    assert.match(result.summary, /Andrea Cochran/);
+  } finally {
+    if (previous === undefined) delete process.env.BROWSER_AGENT_NATIVE_WEB_SEARCH;
+    else process.env.BROWSER_AGENT_NATIVE_WEB_SEARCH = previous;
+  }
+});
+
+test("resolveNativeWebSearchAdapter selects OpenAI Responses adapter and returns undefined for unsupported providers", async () => {
+  const { resolveNativeWebSearchAdapter } = await import("./nativeWebSearch");
+  const openai = resolveNativeWebSearchAdapter("openai", "responses");
+  assert.ok(openai);
+  assert.deepEqual(openai.buildTool("high"), { type: "web_search_preview", search_context_size: "high" });
+  assert.equal(openai.detectInvocation([{ type: "web_search_call" }]), true);
+  assert.equal(openai.detectInvocation([{ type: "message" }]), false);
+  assert.equal(resolveNativeWebSearchAdapter("ollama", "chat"), undefined);
+  assert.equal(resolveNativeWebSearchAdapter("kimi", "responses"), undefined);
+});

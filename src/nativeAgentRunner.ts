@@ -5,6 +5,44 @@ import type { PageState } from "./browserController";
 import { contextCharacters, type ContextMessage } from "./contextBudget";
 import { redactSecrets } from "./security";
 import { CompletionRecovery } from "./completionRecovery";
+import { isCreditExhausted } from "./modelFailure";
+import { resolveSearchContextSize, type NativeWebSearchAdapter } from "./nativeWebSearch";
+
+function isRetryableModelError(err: unknown): boolean {
+  if (isCreditExhausted(err)) return false;
+  if (err instanceof OpenAI.APIConnectionError) return true;
+  return err instanceof OpenAI.APIError &&
+    (err.status === 408 || err.status === 409 || err.status === 429 || (err.status !== undefined && err.status >= 500));
+}
+
+async function callWithTransientRetries<T>(
+  fn: () => Promise<T>,
+  options: RunNativeAgentOptions,
+  abortController: AbortController
+): Promise<{ ok: true; value: T } | { ok: false; continuedLocally: true }> {
+  const maxAttempts = Math.max(1, options.maxApiRetries ?? envInteger("BROWSER_AGENT_API_ATTEMPTS", 3));
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return { ok: true, value: await fn() };
+    } catch (error) {
+      if (options.shouldAbort() || abortController.signal.aborted) throw error;
+      // Re-check run deadline before retrying or falling back; throws CircuitBreakerTriggered if expired.
+      options.modelRequestSignal?.(abortController.signal);
+      if (isRetryableModelError(error) && attempt < maxAttempts) {
+        const backoffMs = Math.min(400 * attempt, 2000);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, backoffMs);
+          abortController.signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+        if (options.shouldAbort() || abortController.signal.aborted) throw error;
+        continue;
+      }
+      if (options.onModelFailure?.(error)) return { ok: false, continuedLocally: true };
+      throw error;
+    }
+  }
+  throw new Error("Exhausted retries calling the LLM API.");
+}
 
 /**
  * Pure Node.js agent runner for Pilo (replaces @openai/agents SDK).
@@ -38,11 +76,14 @@ export interface RunNativeAgentOptions {
   apiKey: string;
   baseURL?: string;
   useResponses: boolean;
+  nativeWebSearch?: NativeWebSearchAdapter;
+  onNativeToolCall?: (toolName: string) => void;
   openAIClient?: OpenAI;
   chatTarget?: () => {client:OpenAI; model:string; reasoningEffort?:ReasoningEffort};
   localContinuationActive?: () => boolean;
   onModelFailure?: (error: unknown) => boolean;
   maxSteps: number;
+  maxApiRetries?: number;
   maxContextChars?: number;
   reasoningEffort?:ReasoningEffort;
   tools: OpenAI.Chat.Completions.ChatCompletionTool[];
@@ -393,7 +434,13 @@ async function runResponsesLoop(
     };
   };
 
-  const tools = toResponsesTools(options.tools);
+  const hasWebSearch = options.tools.some((t) => t.type === "function" && t.function.name === "web_search");
+  const tools: Array<Record<string, unknown>> = options.nativeWebSearch && hasWebSearch
+    ? [
+        ...toResponsesTools(options.tools.filter((t) => !(t.type === "function" && t.function.name === "web_search"))),
+        options.nativeWebSearch.buildTool(resolveSearchContextSize())
+      ]
+    : toResponsesTools(options.tools);
   const inputItems: Array<Record<string, unknown>> = [buildUserItem(options.initialUserPrompt, true)];
   const recovery = options.completionRecovery ?? new CompletionRecovery();
   let turns = 0;
@@ -439,19 +486,21 @@ async function runResponsesLoop(
         getStepsTaken, getCapturedTerminal, turns - 1, true);
     };
     if (options.localContinuationActive?.()) return continueOnChat();
-    const response = (await (client as any).responses.create(
-      {
-        model: options.model,
-        instructions: options.systemPrompt,
-        input: checkpoint ? [...inputItems, {role:"user", content:checkpoint}] : inputItems,
-        ...(options.reasoningEffort?{reasoning:{effort:options.reasoningEffort}}:{}),
-        ...(tools.length > 0 ? { tools } : {})
-      },
-      { signal: options.modelRequestSignal?.(abortController.signal) ?? abortController.signal }
-    ).catch((error: unknown) => {
-      if (options.onModelFailure?.(error)) return null;
-      throw error;
-    })) as null | {
+    const responseAttempt = await callWithTransientRetries(
+      () => (client as any).responses.create(
+        {
+          model: options.model,
+          instructions: options.systemPrompt,
+          input: checkpoint ? [...inputItems, {role:"user", content:checkpoint}] : inputItems,
+          ...(options.reasoningEffort?{reasoning:{effort:options.reasoningEffort}}:{}),
+          ...(tools.length > 0 ? { tools } : {})
+        },
+        { signal: options.modelRequestSignal?.(abortController.signal) ?? abortController.signal }
+      ),
+      options,
+      abortController
+    );
+    const response = (responseAttempt.ok ? responseAttempt.value : null) as null | {
       status?: string;
       error?: { message?: string } | null;
       incomplete_details?: { reason?: string } | null;
@@ -488,6 +537,9 @@ async function runResponsesLoop(
     const output = Array.isArray(response?.output) ? response.output : [];
     for (const item of output) {
       inputItems.push(item);
+    }
+    if (options.nativeWebSearch?.detectInvocation(output)) {
+      options.onNativeToolCall?.("web_search");
     }
 
     const toolCalls = output.filter((item) => item?.type === "function_call");
@@ -667,10 +719,8 @@ async function runChatCompletionsLoop(
       { signal: options.modelRequestSignal?.(abortController.signal) ?? abortController.signal }
       );
     };
-    const completion = await requestCompletion().catch(error => {
-      if (options.onModelFailure?.(error)) return requestCompletion();
-      throw error;
-    });
+    const completionAttempt = await callWithTransientRetries(requestCompletion, options, abortController);
+    const completion = completionAttempt.ok ? completionAttempt.value : await requestCompletion();
 
     if (options.onUsage && completion.usage) {
       const promptTokens = completion.usage.prompt_tokens ?? 0;

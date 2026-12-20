@@ -44,6 +44,12 @@ export function envInteger(name: string, fallback: number, min = 1, max = 1_000_
   return value;
 }
 
+export function envFlag(name: string, fallback = false): boolean {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (!raw) return fallback;
+  return raw === "1" || raw === "true" || raw === "on" || raw === "yes";
+}
+
 export function modelCatalog(): ModelDefinition[] {
   const models: ModelDefinition[] = [
     { id: "local-engine", label: "Local Engine", provider: "local" },

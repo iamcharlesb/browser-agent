@@ -13,10 +13,25 @@ import { envInteger } from "./runtimeConfig";
 import { providerDefinition, providerKey, providerModel, providerURL } from "./providerRegistry";
 
 export interface HostedSearchConfig { apiKey: string; baseURL?: string; model: string }
+export interface SerperSearchConfig { apiKey: string; baseURL: string; num: number }
+
+/** Serper.dev Google Search API (works for both local Ollama and cloud models). */
+export function serperSearchConfig(): SerperSearchConfig | null {
+  const backend = (process.env.BROWSER_AGENT_SEARCH_BACKEND || "auto").trim().toLowerCase();
+  if (backend === "scrape" || backend === "openai" || backend === "hosted") return null;
+  const apiKey = process.env.SERPER_API_KEY?.trim();
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    baseURL: process.env.SERPER_BASE_URL?.trim() || "https://google.serper.dev/search",
+    num: envInteger("BROWSER_AGENT_SEARCH_RESULTS", 12, 1, 30)
+  };
+}
 
 /** Hosted search needs an OpenAI Responses key, independent of the provider chosen for chat. */
 export function hostedSearchConfig(): HostedSearchConfig | null {
-  if ((process.env.BROWSER_AGENT_SEARCH_BACKEND || "auto").trim() === "scrape") return null;
+  const backend = (process.env.BROWSER_AGENT_SEARCH_BACKEND || "auto").trim().toLowerCase();
+  if (backend === "scrape" || backend === "serper") return null;
   const openai = providerDefinition("openai");
   const apiKey = openai ? providerKey(openai) : undefined;
   const model = process.env.BROWSER_AGENT_SEARCH_MODEL?.trim() || (openai ? providerModel(openai) : undefined);
@@ -45,6 +60,54 @@ function cached(query: string): string | undefined {
 function remember(query: string, text: string): void {
   cache.set(query.toLowerCase(), { at: Date.now(), text });
   while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+}
+
+export async function serperWebSearch(query: string, config: SerperSearchConfig, signal?: AbortSignal): Promise<string> {
+  const q = query.trim();
+  const cacheKey = `serper:${q}`;
+  const hit = cached(cacheKey);
+  if (hit) return hit;
+  const timeout = AbortSignal.timeout(15_000);
+  const response = await fetch(config.baseURL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-KEY": config.apiKey
+    },
+    body: JSON.stringify({ q, num: config.num }),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+  });
+  if (!response.ok) {
+    throw new Error(`Serper web search failed with HTTP ${response.status}.`);
+  }
+  const payload = (await response.json()) as {
+    answerBox?: { title?: string; answer?: string; snippet?: string; link?: string };
+    knowledgeGraph?: { title?: string; type?: string; description?: string; website?: string };
+    organic?: Array<{ title?: string; link?: string; snippet?: string; date?: string }>;
+  };
+  const lines: string[] = [];
+  if (payload.answerBox) {
+    const ab = payload.answerBox;
+    const text = [ab.answer, ab.snippet].filter(Boolean).join(" — ").trim();
+    if (text) lines.push(`- **${ab.title || "Answer"}**${ab.link ? ` (${ab.link})` : ""}\n  ${text}`);
+  }
+  if (payload.knowledgeGraph?.title && payload.knowledgeGraph.description) {
+    const kg = payload.knowledgeGraph;
+    lines.push(`- **${kg.title}${kg.type ? ` (${kg.type})` : ""}**${kg.website ? ` (${kg.website})` : ""}\n  ${kg.description}`);
+  }
+  for (const item of (payload.organic ?? []).slice(0, config.num)) {
+    const title = String(item.title || "").trim();
+    const link = String(item.link || "").trim();
+    const snippet = [item.date ? `[${item.date}]` : "", String(item.snippet || "").trim()].filter(Boolean).join(" ");
+    if (title && link) {
+      lines.push(`- **${title}** (${link})${snippet ? `\n  ${snippet}` : ""}`);
+    }
+  }
+  const formatted = lines.join("\n").trim();
+  if (!formatted) throw new Error("Serper web search returned no findings.");
+  const output = `Web search results for "${q}":\n${formatted}`;
+  remember(cacheKey, output);
+  return output;
 }
 
 export async function hostedWebSearch(query: string, config: HostedSearchConfig, signal?: AbortSignal): Promise<string> {

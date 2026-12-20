@@ -4,7 +4,7 @@ import dns = require("node:dns/promises");
 import https = require("node:https");
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
-import { fetchUrlText, hostedSearchConfig, htmlToText, pageImageCandidates, pageLinkCandidates, researchBatch, pageReadRecovery } from "./webResearch";
+import { fetchUrlText, hostedSearchConfig, htmlToText, pageImageCandidates, pageLinkCandidates, researchBatch, pageReadRecovery, serperSearchConfig, serperWebSearch } from "./webResearch";
 
 test("footer profile links survive text stripping without invented or executable destinations", () => {
   const html=`<nav><a href="/about">About</a></nav><footer><a href="https://www.instagram.com/example_plumber/?hl=en" aria-label="Instagram"><svg></svg></a>
@@ -86,8 +86,42 @@ test("page reader recovers from a missing www record and cites the actual page",
 test("hosted search is skipped when the scrape backend is configured", () => {
   const previous = process.env.BROWSER_AGENT_SEARCH_BACKEND;
   process.env.BROWSER_AGENT_SEARCH_BACKEND = "scrape";
-  try { assert.equal(hostedSearchConfig(), null); }
-  finally { if (previous === undefined) delete process.env.BROWSER_AGENT_SEARCH_BACKEND; else process.env.BROWSER_AGENT_SEARCH_BACKEND = previous; }
+  try {
+    assert.equal(hostedSearchConfig(), null);
+    assert.equal(serperSearchConfig(), null);
+  } finally {
+    if (previous === undefined) delete process.env.BROWSER_AGENT_SEARCH_BACKEND;
+    else process.env.BROWSER_AGENT_SEARCH_BACKEND = previous;
+  }
+});
+
+test("serperWebSearch sends X-API-KEY, formats organic and answerBox results, and caches repeats", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  let sentKey = "";
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    sentKey = String((init?.headers as Record<string, string>)?.["X-API-KEY"] || "");
+    return Response.json({
+      answerBox: { title: "Bay Maples", answer: "San Jose native garden studio", link: "https://baymaples.com/" },
+      organic: [
+        { title: "Bay Maples", link: "https://baymaples.com/", snippet: "Sustainable Bay Area landscape design." },
+        { title: "KL Designs", link: "https://kldesigns.biz/", snippet: "Water-wise gardens in San Jose." }
+      ]
+    });
+  }) as typeof fetch;
+  try {
+    const cfg = { apiKey: "test-serper-key", baseURL: "https://google.serper.dev/search", num: 10 };
+    const first = await serperWebSearch("San Jose landscape design serper-test", cfg);
+    const second = await serperWebSearch("San Jose landscape design serper-test", cfg);
+    assert.equal(calls, 1);
+    assert.equal(sentKey, "test-serper-key");
+    assert.equal(first, second);
+    assert.match(first, /Bay Maples.*https:\/\/baymaples\.com\//);
+    assert.match(first, /KL Designs.*https:\/\/kldesigns\.biz\//);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 
