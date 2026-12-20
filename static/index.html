@@ -4188,8 +4188,8 @@ dialog.modal-dialog::backdrop {
 .msg-bot-avatar.agent-avatar svg.bot-char-svg { width: 26px; height: 26px; }
 .message.agent .message-body { max-width: calc(100% - 37px); }
 #composer textarea::placeholder { color: var(--muted); opacity: 1; }
-.message.agent:not(.step-feed) .bubble a { color: #0966bf; text-decoration: none; font-weight: inherit; overflow-wrap: anywhere; }
-.message.agent:not(.step-feed) .bubble a:is(:hover,:focus-visible) { text-decoration: underline; }
+.message.agent .bubble:not(.step-feed) a { color: #0966bf; text-decoration: none; font-weight: inherit; overflow-wrap: anywhere; }
+.message.agent .bubble:not(.step-feed) a:is(:hover,:focus-visible) { text-decoration: underline; }
 :is(button, select, input, textarea, [tabindex]):focus-visible {
   outline: 2px solid #667b99;
   outline-offset: 3px;

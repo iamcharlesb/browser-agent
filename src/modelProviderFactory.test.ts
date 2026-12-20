@@ -1,4 +1,3 @@
-import {once} from "node:events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createModelClient } from "./modelProviderFactory";
@@ -92,13 +91,55 @@ test("providerCatalog and resolveModel support Ollama, Hugging Face, and Chinese
   assert.equal(resolveModel("step-2-16k").provider, "stepfun");
 });
 
-test('configured model timeout covers response bodies after headers arrive, without hidden SDK retries',async()=>{
- const {createServer}=await import('node:http');let requests=0;
- const server=createServer((req,res)=>{requests++;res.writeHead(200,{'content-type':'application/json'});res.flushHeaders();res.write('{"id":"partial",');setTimeout(()=>res.end('"object":"chat.completion","created":1,"model":"fixture","choices":[]}'),400);});
- server.listen(0,'127.0.0.1');await once(server,'listening');
- try{
-  const {client}=createModelClient('timeout-fixture',{apiKey:'fixture-test-key',baseURL:'http://127.0.0.1:'+(server.address() as any).port+'/v1',timeoutMs:100});
-  const start=Date.now();await assert.rejects(client.chat.completions.create({model:'timeout-fixture',messages:[{role:'user',content:'test'}]}));
-  assert.ok(Date.now()-start<350,'Body read must respect the configured deadline, not wait for a later response');assert.equal(requests,1);
- }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+test("configured model timeout covers response bodies after headers arrive without hidden SDK retries", async () => {
+  let requests = 0;
+  let bodyInterrupted = false;
+  const {client} = createModelClient("timeout-fixture", {
+    apiKey: "fixture-test-key",
+    baseURL: "https://timeout.fixture.invalid/v1",
+    timeoutMs: 100,
+    fetch: async (_url, init) => {
+      requests++;
+      return new Response(new ReadableStream({
+        start(controller) {
+          const watchdog = setTimeout(() => controller.error(new Error("Body deadline did not fire")), 2000);
+          const stop = () => {
+            clearTimeout(watchdog);
+            bodyInterrupted = true;
+            controller.error(init?.signal?.reason);
+          };
+          if (init?.signal?.aborted) stop();
+          else init?.signal?.addEventListener("abort", stop, {once:true});
+        }
+      }), {headers:{"content-type":"application/json"}});
+    }
+  });
+  await assert.rejects(client.chat.completions.create({model:"timeout-fixture", messages:[{role:"user",content:"test"}]}));
+  assert.equal(bodyInterrupted, true);
+  assert.equal(requests, 1);
 });
+
+for (const agentEngine of ["cheap", "openai-sdk"] as const) {
+  test(`Ollama requests less reasoning by default through ${agentEngine}`, async () => {
+    await environment({ BROWSER_AGENT_OLLAMA_REASONING: undefined }, async () => {
+      let calls = 0;
+      const agent = new AgentOrchestrator({
+        task:"Reply with the word ready.", model:"ollama:pilo-qwen3.5-4b", interactionMode:"chat",
+        agentEngine, browser:{} as BrowserController,
+        fetch: async (_url, init) => {
+          const body = JSON.parse(String(init?.body));
+          assert.equal(body.reasoning_effort, "none");
+          calls++;
+          return Response.json({
+            id:"local_1", object:"chat.completion", created:1, model:body.model,
+            choices:[{index:0,finish_reason:"stop",message:{role:"assistant",content:"ready"}}]
+          });
+        }
+      });
+      const result = await agent.run();
+      assert.equal(result.success, true);
+      assert.match(result.summary, /ready/);
+      assert.equal(calls, 1);
+    });
+  });
+}
