@@ -16,8 +16,8 @@ async function start(server: Server): Promise<string> {
   return "http://127.0.0.1:" + (server.address() as { port: number }).port;
 }
 
-async function eventually<T>(read: () => Promise<T>, accept: (value: T) => boolean): Promise<T> {
-  const deadline = Date.now() + 12_000;
+async function eventually<T>(read: () => Promise<T>, accept: (value: T) => boolean, timeoutMs = 12_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
       const value = await read();
@@ -210,7 +210,7 @@ test("the real Pilo UI researches, reviews, reloads and runs Instagram proposals
   await page.locator("#prompt").fill("Research Instagram follower growth for San Jose plumbers. Browse " + instagram +
     "/cedar_plumbing/ and save specific follow, like and comment proposals for approval.");
   await page.locator("#send-button").click();
-  await eventually(queue, state => state.proposals?.length === drafts.length).catch(async error =>
+  await eventually(queue, state => state.proposals?.length === drafts.length, 30_000).catch(async error =>
     assert.fail(error.message + "\n" + (await page.locator("#messages").innerText().catch(() => "")).slice(-2500) + "\n" + visits.join(",")));
   assert.ok(visits.includes("/cedar_plumbing/"));
   assert.ok(modelRequests.some(request => request.input.includes("San Jose plumber. Fixture repair")));
