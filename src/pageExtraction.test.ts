@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {chromium} from 'playwright';
-import {BrowserController, extractInteractiveElements} from './browserController';
+import {BrowserController, extractInteractiveElements, INSTAGRAM_PROFILE_CONTROLS} from './browserController';
 import {formatObservationForRunner} from './nativeAgentRunner';
 
 test('observations preserve absolute destinations and actual disabled state separately from labels',async()=>{
@@ -77,6 +77,22 @@ test('DOM extraction keeps all selected title anchors, matching headings and sel
     assert.deepEqual(profiles.profiles.map((item:any)=>item.handle),['u/New-Investigator-540','@local_trade']);
 
   } finally {await browser.close();}
+});
+
+test("Instagram profile recipe ignores suggestion buttons and resolves fresh DOM marks", async () => {
+  const browser = await chromium.launch({headless:true});
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main><header><button>Follow</button></header><section aria-label="Suggested for you"><button>Follow</button></section></main>');
+    const [first] = await page.evaluate(extractInteractiveElements, INSTAGRAM_PROFILE_CONTROLS);
+    assert.equal(first.profileHeader,true);
+    assert.equal(first.text,"Follow");
+    assert.equal(await page.locator("section [data-pilo-target]").count(),0);
+    await page.locator("header button").evaluate(button=>{button.outerHTML="<button>Following</button>";});
+    const [next] = await page.evaluate(extractInteractiveElements, INSTAGRAM_PROFILE_CONTROLS);
+    assert.equal(next.text,"Following");
+    assert.notEqual(next.targetId,first.targetId);
+  } finally { await browser.close(); }
 });
 
 // A hydrated page may prepend controls while the operator is approving an action.

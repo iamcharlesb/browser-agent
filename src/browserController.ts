@@ -357,6 +357,10 @@ export function detectVerificationChallenge(): boolean {
   return false;
 }
 
+const INSTAGRAM_PROFILE_HEADER = "main header, [role=main] header";
+
+export const INSTAGRAM_PROFILE_CONTROLS = ":is(" + INSTAGRAM_PROFILE_HEADER + ') :is(button, [role="button"])';
+
 export const INSTAGRAM_RELATIONSHIP_LABEL = /^(Following|Requested)(?:\s+Down chevron icon)?$/i;
 
 export function instagramRelationshipStatus(label: string): "Following" | "Requested" | undefined {
@@ -1434,7 +1438,7 @@ export class BrowserController {
     };
     if (!sameProfile() || !mark?.targetId || mark.text !== "Follow" || mark.disabled)
       throw new BrowserActionError("Profile or Follow control changed.");
-    const header = page.locator("main header, [role=main] header");
+    const header = page.locator(INSTAGRAM_PROFILE_HEADER);
     const button = header.getByRole("button", {name:"Follow", exact:true})
       .and(page.locator(`[data-pilo-target="${mark.targetId}"]`));
     if (await button.count() !== 1 || !sameProfile()) throw new BrowserActionError("Refresh the profile and use its own Follow button.");
@@ -1847,7 +1851,7 @@ export class BrowserController {
     }, { toolName, input });
   }
 
-  async captureState(options: { includeScreenshot?: boolean } = {}): Promise<PageState> {
+  async captureState(options: { includeScreenshot?: boolean; instagramProfileOnly?: boolean } = {}): Promise<PageState> {
     const page = await this.ensureActivePage();
     const includeScreenshot = options.includeScreenshot !== false;
     let screenshotB64 = "";
@@ -1863,7 +1867,7 @@ export class BrowserController {
           ? this.captureScreenshot(page)
           : Promise.resolve(null as Buffer | null),
         page.title().catch(() => ""),
-        page.evaluate(extractInteractiveElements, INTERACTIVE_SELECTOR).catch(() => [] as RawElement[]),
+        page.evaluate(extractInteractiveElements, options.instagramProfileOnly ? INSTAGRAM_PROFILE_CONTROLS : INTERACTIVE_SELECTOR).catch(() => [] as RawElement[]),
         page.evaluate(extractPageTextSummary).catch(() => ""),
         page.evaluate(detectVerificationChallenge).catch(() => false)
       ]);

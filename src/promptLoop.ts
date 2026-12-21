@@ -1929,7 +1929,15 @@ export class AgentOrchestrator {
         this.loopGuard.checkCircuitBreaker(++step);
         this.emit({type:"run_progress", phase:"open_instagram_profile", handle});
         await this.browser.navigate("https://www.instagram.com/" + handle + "/");
-        const state = await this.captureObservation();
+        // Reuse the profile-header recipe but resolve fresh elements on every page.
+        // Recover with a full read when the known controls are missing.
+        let state = await this.browser.captureState({includeScreenshot:false, instagramProfileOnly:true});
+        if (!state.requiresHumanVerification && !state.accessDenied &&
+            !state.elements.some(mark => mark.profileHeader && !mark.disabled &&
+              (mark.text === "Follow" || instagramRelationshipStatus(mark.text)))) {
+          state = await this.captureObservation();
+        }
+        this.latestEvidenceState = state;
         if (state.requiresHumanVerification || state.accessDenied ||
             /\/accounts\/(?:login|suspended)|\/challenge\b|\/checkpoint\b/i.test(state.url)) {
           return finish("follow_unconfirmed", "Instagram requires access or account verification. The batch paused at @" + handle + ".");
