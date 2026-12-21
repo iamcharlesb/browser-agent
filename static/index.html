@@ -10885,6 +10885,8 @@ body {
     if (event.type === "run_progress") {
       if (event.phase === "web_search") return "Searching the public web…";
       if (event.phase === "read_sources") return "Reading source pages…";
+      if (event.phase === "open_browser") return "Opening browser…";
+      if (event.phase === "open_instagram_profile") return "Checking @" + event.handle + " on Instagram…";
     }
     return "";
   }

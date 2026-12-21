@@ -9,6 +9,8 @@ export const BROWSER_OPT_OUT = /\b(?:(?:don[\x27’]t|do not|never)\s+browse|no\
 export const RECHECK_REQUEST = /^(?:please\s+)?(?:reaso?n again|think again|reconsider|double[- ]check)(?: please)?[.!? ]*$/i;
 export const BROWSER_CONTINUATION = /^(?:yes(?: sir|,? (?:pls|please))?|yep|yeah|sure|please|ok(?:ay)?|continue|proceed|go ahead|do it|open it|check it|play it|take over|try again|retry|check again|check now|look now|inspect now|now|can you try again)[.!? ]*$/i;
 
+export const VISIT_AND_FOLLOW_GROUP = /^(?:(?:good|okay|ok|great|thanks|please|now|can you)[, ]+)*(?:go to|open|visit) (?:their|the listed|those|these) instagram (?:handles?|profiles?|accounts?) (?:and|then) follow (?:all of )?them[.!? ]*$/i;
+
 export function currentBrowserRequest(task: string): string {
   const marker = "User request:";
   const request = task.split("\n\nUSER ATTACHMENTS (", 1)[0];

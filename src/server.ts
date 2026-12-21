@@ -520,9 +520,10 @@ function isInstagramResearch(body: RunRequestBody, grant = scheduleGrantFor(body
 
 function interactivePlan(body:RunRequestBody) {
   if(body.workflowId || body.discussionId || body.specialist || body.finalSynthesis ||
-    body.researchDerivation || body.skillId || body.eventName || body.huddleParticipantIds?.length ||
+    body.researchDerivation || body.eventName || body.huddleParticipantIds?.length ||
     process.env.BROWSER_AGENT_FAST_WORKFLOWS==="0")return;
   const plan = fastPlan(body.task, body.scheduleId ? [] : body.conversationTurns);
+  if (body.skillId && !(body.skillId === "Instagram_Follower_Growth" && plan?.kind === "leads" && plan.excludedHandles)) return;
   // Keep the existing read-only CSV prep and lead export shortcuts. Proposal work uses the queue tool.
   if (isInstagramResearch(body) && plan?.kind !== "leads" &&
       (plan?.kind !== "instagram_campaign" || plan.followRequested)) return;
@@ -1643,6 +1644,7 @@ function startRun(body: RunRequestBody, options: { runId?: string; handoffDepth?
         const started=Date.now();
         const timeout=AbortSignal.timeout((body.maxDurationSeconds || envInteger("BROWSER_AGENT_MAX_DURATION_SECONDS",900))*1000);
         const signal=AbortSignal.any([timeout,run.abortController.signal]);
+        if (plan.kind === "leads" && plan.excludedHandles) publishRunEvent(run,{type:"run_progress",phase:"web_search"});
         const output=await executeFast(plan,ARTIFACTS_DIR,signal);
         signal.throwIfAborted();
         const step={type:"step",step:1,toolName:plan.kind==="csv_audit"?"workspace_file":plan.kind==="leads"||plan.kind==="instagram_campaign"||plan.kind==="sf_junk_hauler_count"?"research_batch":"calculate",

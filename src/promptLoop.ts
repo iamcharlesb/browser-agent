@@ -9,7 +9,8 @@ import { ARTIFACTS_DIR } from "./agentTools";
 import { isCreditExhausted, modelFailureSummary } from "./modelFailure";
 import {type ReasoningEffort, REASONING_EFFORTS} from "./runtimeConfig";
 import {designMode,designContract} from "./designIntent";
-import { RECHECK_REQUEST, EXPLICIT_BROWSER_REQUEST, BROWSER_OPT_OUT, BROWSER_CONTINUATION, currentBrowserRequest, CURRENT_BROWSER_QUESTION } from "./browserIntent";
+import { RECHECK_REQUEST, EXPLICIT_BROWSER_REQUEST, BROWSER_OPT_OUT, BROWSER_CONTINUATION, currentBrowserRequest, CURRENT_BROWSER_QUESTION, VISIT_AND_FOLLOW_GROUP } from "./browserIntent";
+import { instagramTarget, INSTAGRAM_ORIGIN } from "./instagramQueue";
 import { instagramRelationshipStatus } from "./browserController";
 import { createModelClient } from "./modelProviderFactory";
 import { providerDefinition, providerModel, providerURL } from "./providerRegistry";
@@ -470,14 +471,34 @@ function instagramHandles(text: string): string[] {
 /** Resolve a list produced by the local research workflow, scoped to the current conversation. */
 function savedInstagramFollowTargets(task: string, history: BrowserHistory): Set<string> | undefined {
   const request = currentBrowserRequest(task);
-  if (!FOLLOW_GROUP.test(request)) return;
-  for (const turn of [...history].reverse()) {
+  const explicitVisit = VISIT_AND_FOLLOW_GROUP.test(request);
+  if (!explicitVisit && !FOLLOW_GROUP.test(request)) return;
+  // The desktop includes the just-submitted user message in its transcript.
+  const latest = history.at(-1);
+  const turns = latest?.role === "user" && currentBrowserRequest(latest.text) === request ? history.slice(0, -1) : history;
+  for (const turn of [...turns].reverse()) {
     if (turn.role === "user") {
-      if (FOLLOW_GROUP.test(currentBrowserRequest(turn.text))) continue;
+      if (!explicitVisit && FOLLOW_GROUP.test(currentBrowserRequest(turn.text))) continue;
       return;
     }
     const header = /(?:^|\n)(\d+)\/(\d+) Instagram candidates \(\d+ from saved lists\)\. Profiles have not been checked live\./.exec(turn.text);
-    if (!header) continue;
+    if (!header) {
+      if (!explicitVisit || turn.role !== "agent") continue;
+      // Use the latest answer only. Accept handles marked as Instagram or paired
+      // with an official-site link label in a business result. Never infer handles.
+      const rows = turn.text.split("\n").filter(line =>
+        /\bInstagram\s*:|\bOfficial (?:site|website|design page)\b/i.test(line));
+      const rowHandles = rows.map(instagramHandles);
+      const handles = new Set(rowHandles.flat().map(handle => handle.slice(1)));
+      if (handles.size && handles.size <= 30 && handles.size === instagramHandles(turn.text).length &&
+          rowHandles.every(matches => matches.length === 1)) {
+        try {
+          for (const handle of handles) instagramTarget(INSTAGRAM_ORIGIN + "/" + handle + "/", "follow");
+          return handles;
+        } catch { /* An ambiguous or invalid result needs explicit handles. */ }
+      }
+      return;
+    }
     const count = Number(header[1]);
     const handles = new Set(instagramHandles(turn.text).map(handle => handle.slice(1)));
     if (count > 0 && count === handles.size && count <= 30) return handles;
@@ -526,7 +547,7 @@ export function browserWorkRequested(task: string, browserUrl = "about:blank", m
     return EXPLICIT_BROWSER_REQUEST.test(request) || (/https?:\/\//i.test(request) && requiresInitialBrowserState(request,browserUrl,mode)) || continuationAllowed || history.filter(turn=>turn.role==='user').some(turn=>
       currentBrowserRequest(turn.text)!==request && isPlatformBrowserAction(currentBrowserRequest(turn.text)));
   }
-  if (FOLLOW_GROUP.test(request) && socialWorkspace(request,history)) return true;
+  if ((FOLLOW_GROUP.test(request) || VISIT_AND_FOLLOW_GROUP.test(request)) && socialWorkspace(request,history)) return true;
   // Resolve elliptical follow-ups from the last substantive user turn, never a model suggestion.
   if (/^(?:please\s+)?(?:engage with|like|follow|reply to|comment on)\s+(?:them|those|these|(?:\d+|one|two|three|four|five) more)(?: now)?[.!? ]*$/i.test(request)) {
     const prior = history.filter(turn => turn.role === "user").map(turn => currentBrowserRequest(turn.text))
@@ -817,6 +838,9 @@ export class AgentOrchestrator {
     if (this.allowBrowserInteraction && this.socialOrigin === "https://www.instagram.com/" &&
         !this.onInstagramBatch && !this.taskImages.length && !rechecking) {
       this.savedFollowTargets = savedInstagramFollowTargets(this.task, options.browserHistory || []);
+      if (!this.savedFollowTargets && VISIT_AND_FOLLOW_GROUP.test(this.extractUserRequestCore())) {
+        this.savedFollowTargets = new Set();
+      }
     }
     if (this.savedFollowTargets) {
       this.localFollow = {request:this.extractUserRequestCore(),group:this.savedFollowTargets};
@@ -1894,12 +1918,16 @@ export class AgentOrchestrator {
         terminationReason: reason
       });
     };
+    if (!targets.size) return this.finish({success:false, stepsTaken:0, elapsedSeconds:this.loopGuard.elapsedSeconds(),
+      terminationReason:"missing_targets", summary:"I couldn't identify the Instagram profiles in the previous reply. Send the exact @handles."});
+    this.emit({type:"run_progress", phase:"open_browser"});
     const unavailable = await this.prepareBrowser("navigate");
     if (unavailable) return finish("browser_unavailable", unavailable.message);
     for (const handle of targets) {
       if (this.aborted()) return finish("follow_unconfirmed", "Stopped.");
       try {
         this.loopGuard.checkCircuitBreaker(++step);
+        this.emit({type:"run_progress", phase:"open_instagram_profile", handle});
         await this.browser.navigate("https://www.instagram.com/" + handle + "/");
         const state = await this.captureObservation();
         if (state.requiresHumanVerification || state.accessDenied ||

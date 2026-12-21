@@ -328,6 +328,41 @@ test("saved Instagram list runs locally even when a cloud model is selected", as
   assert.match(result.summary,/Remaining: @two/);
 });
 
+test("desktop Instagram follow-up checks the prior results without calling Ollama", async () => {
+  const task = "good now go to their instagram handles and follow them";
+  const prior = [
+    {role:"user", text:"Find two landscape design businesses with Instagram handles."},
+    {role:"agent", text:"Water & Earth Landscape Design — @we_landscapedesign. Official site\nSouthBay Design & Landscaping — Website: https://example.test/ | Instagram: @southbaydesignandlandscaping"},
+    {role:"user", text:task},
+  ];
+  assert.equal(browserWorkRequested(task, "about:blank", "act", false, false, prior), true);
+  assert.equal(browserWorkRequested(task, "about:blank", "chat", false, false, prior), false);
+  let url = "about:blank";
+  const visited: string[] = [];
+  const events: string[] = [];
+  const mark = {markId:1, tag:"button", role:"button", text:"Following", profileHeader:true};
+  const browser = {
+    isStarted:true, currentUrl:()=>url,
+    navigate:async (target:string)=>{url=target;visited.push(target);},
+    captureState:async()=>({url,title:"Instagram",pageText:"Profile",elements:[mark],stateHash:url})
+  } as unknown as BrowserController;
+  let modelCalls = 0;
+  const options = {task, browser, model:"ollama:fixture", interactionMode:"act" as const,
+    fetch:async()=>{modelCalls++;throw Error("Unexpected model call");},
+    onEvent:(event: Record<string,unknown>)=>{events.push(String(event.phase || event.type));}};
+  const result = await new AgentOrchestrator({...options, browserHistory:prior}).run();
+  assert.equal(result.success,true,result.summary);
+  assert.deepEqual(visited,["https://www.instagram.com/we_landscapedesign/","https://www.instagram.com/southbaydesignandlandscaping/"]);
+  assert.equal(events.filter(event=>event==="open_instagram_profile").length,2);
+  const ambiguous = await new AgentOrchestrator({...options, browserHistory:[
+    ...prior, {role:"user",text:"Show me the other Instagram profiles."},
+    {role:"agent",text:"I couldn't verify any."}
+  ]}).run();
+  assert.equal(ambiguous.terminationReason,"missing_targets");
+  assert.equal(visited.length,2);
+  assert.equal(modelCalls,0);
+});
+
 test("typo-tolerant local business follow discovery opens Instagram and completes on Ollama", async () => {
   const prompt = "find a landscape designc ompany in san jose and folow them";
   assert.equal(browserWorkRequested(prompt, "about:blank", "turbo", false, false, []), true);

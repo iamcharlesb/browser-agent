@@ -12,6 +12,34 @@ test("exact routing excludes extra actions, constraints and attachments",()=>{
  for(const task of ["2026-12-17","follow 10 Instagram accounts","start from today","calculate 10 then post it","find 15 verified bay area instagram plumbers"])assert.equal(fastPlan(task),undefined);
 });
 
+test("another three businesses inherits the Instagram research scope and excludes previous results", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "pilo-more-designers-"));
+  t.after(() => rm(directory,{recursive:true,force:true}));
+  const task = "another 3 businesses pls";
+  const history = [
+    {role:"user",text:"Find 3 landscape design companies in San Jose, California that have official Instagram handles, list each company with its official website and verified Instagram handle."},
+    {role:"agent",text:"**Previous Designer** — @already_listed. Official site"},
+    {role:"user",text:"good now go to their instagram handles and follow them"},
+    {role:"agent",text:"@already_listed now shows Following."},
+    {role:"user",text:task}
+  ];
+  const plan = fastPlan(task,history);
+  assert.equal(plan?.kind,"leads");
+  assert.equal(fastPlan(task,[...history,{role:"user",text:"Read my invoices"}]),undefined);
+  const hits = ["already_listed","new_design","unrelated"].map(name=>({href:"https://"+name.replaceAll("_","-")+".example/",title:name,snippet:""}));
+  const result = await executeFast(plan!,directory,new AbortController().signal,async query=>{
+    assert.match(query,/san jose landscape design/i);
+    return hits;
+  },directory,async source=>{
+    const handle = new URL(source).hostname.split(".")[0].replaceAll("-","_");
+    return "Title: Design Studio\nURL: "+source+"\n\nPublished links (page destinations, not independently verified profiles):\nInstagram: https://www.instagram.com/"+handle+"/\n\n"+(handle==="unrelated"?"Lawn mowing":"Landscape design")+" in San Jose.\n\nImage candidates (not visually reviewed or licensed by this tool):\n- https://example.test/hero.png";
+  });
+  assert.equal(result.success,false);
+  assert.match(result.summary,/1\/3 additional businesses verified/);
+  assert.match(result.summary,/@new_design/);
+  assert.doesNotMatch(result.summary,/@already_listed|@unrelated/);
+});
+
 test("arithmetic uses the safe calculator",async()=>{
  const output=await executeFast(fastPlan("Continue the conversation. User request: calculate 2+3*7")!,"",new AbortController().signal);
  assert.equal(output.summary,"23");

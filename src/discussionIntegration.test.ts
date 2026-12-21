@@ -204,6 +204,20 @@ test("real server discussion lifecycle terminates repetition, worker failure, an
         assert.equal(terminal?.stepsTaken,task.startsWith("at what")?0:1,terminal?.summary);
         assert.match(terminal?.summary,task.startsWith("calculate")?/42/:task.startsWith("Compare")?/6%.*7%.*1 percentage point higher/:task.startsWith("at what")?/No active Instagram/:/0\/5/);
       }
+      const task = "another 3 businesses pls";
+      const request = await fetch(base+"/api/run",{method:"POST",headers:{"content-type":"application/json",origin:base},
+        body:JSON.stringify({task,botName:"Pilo",model:"ollama:offline-test",interactionMode:"act",conversationTurns:[
+          {role:"user",text:"List 5 saved Bay Area Instagram plumbers"},
+          {role:"agent",text:"Earlier match @example_plumber."},
+          {role:"user",text:task}
+        ]})});
+      assert.ok(request.ok,await request.clone().text());
+      const {runId}=await request.json();
+      const events=await fetch(base+"/api/events?runId="+runId,{signal:AbortSignal.timeout(9000)}).then(r=>r.text());
+      assert.doesNotMatch(events,/"type":"request_context"/);
+      const result=terminalEvents(events).at(-1);
+      assert.match(result?.summary || "", /0\/3 Instagram candidates/);
+      assert.ok((result?.elapsedSeconds as number) < 10);
       assert.equal(modelCalls,before);
     });
     await t.test("scheduled Instagram prep runs locally and same-day retries reuse the verified batch", async()=>{

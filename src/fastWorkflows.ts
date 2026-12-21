@@ -2,10 +2,11 @@ import {randomUUID} from "node:crypto";
 import {mkdir,readFile,readdir,stat,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {artifactUrlFor} from "./apiContract";
-import {currentBrowserRequest} from "./browserIntent";
+import {currentBrowserRequest, VISIT_AND_FOLLOW_GROUP} from "./browserIntent";
 import {collectionReceipt,csvRows,validateCsvShape} from "./researchProgress";
 import {envInteger} from "./runtimeConfig";
-import {fetchUrlText} from "./webResearch";
+import {fetchUrlText, serperSearchConfig, serperWebSearch} from "./webResearch";
+import {publicInstagramResearchQuery} from "./instagramQueue";
 import {publicSearchHits,runCalculation,WORKSPACE_ROOT} from "./agentTools";
 import {resolveWorkspacePath} from "./workspacePaths";
 import {isPrivateWorkspacePath} from "./workspaceCode";
@@ -23,7 +24,7 @@ const bay = /\b(?:san francisco bay area|bay area|san jos[eé]|oakland|san franc
 function tradeOf(text:string): keyof typeof trades | undefined {
   return (Object.keys(trades) as Array<keyof typeof trades>).find(trade=>trades[trade].test(text));
 }
-type Plan = {kind:"leads";count:number;area:string;trade?:string;save:boolean;savedOnly:boolean};
+type Plan = {kind:"leads";count:number;area:string;trade?:string;save:boolean;savedOnly:boolean; excludedHandles?:Set<string>; officialDesign?:boolean};
 type DispatchLead = {
   id:string; city:string; emergency:boolean; minutes:number; probability:number; margin:number;
 };
@@ -223,6 +224,37 @@ const campaignFollowRequest = /^(?:please |better )?find (?:some )?(?:new )?15 (
 
 // This campaign source only supports preparing a review batch. Leave other
 // compound actions and requests with custom constraints to the regular agent.
+const moreBusinesses = /^(?:(?:find|get|show me|give me) )?(?:another ([1-9]\d?)|([1-9]\d?) more) (?:businesses|companies|instagram (?:accounts|handles|profiles))(?: (?:please|pls))?[.!?]*$/i;
+const landscapeDesignEvidence = /\b(?:landscape (?:and garden )?design|landscape architect(?:ure|s)?|design[- ]build landscape)\b/i;
+
+function moreBusinessPlan(request: string, history: Array<{role:string;text:string}>): Plan | undefined {
+  const continuation = moreBusinesses.exec(request);
+  if (!continuation) return;
+  const count = Number(continuation[1] || continuation[2]);
+  if (count > envInteger("BROWSER_AGENT_FAST_LEADS",30,1,99)) return;
+  const excludedHandles = new Set<string>();
+  for (const turn of [...history].reverse()) {
+    if (turn.role === "agent") {
+      for (const match of turn.text.matchAll(/(?:^|[^\w@])@([a-z0-9_.]{1,30})(?![\w.-])/gi)) {
+        excludedHandles.add(match[1].toLowerCase().replace(/\.+$/, ""));
+      }
+      continue;
+    }
+    if (turn.role !== "user") continue;
+    const prior = currentBrowserRequest(turn.text);
+    if (moreBusinesses.test(prior) || VISIT_AND_FOLLOW_GROUP.test(prior)) continue;
+    if (!excludedHandles.size || turn.text.includes("USER ATTACHMENTS")) return;
+    const original = fastPlan(prior);
+    if (original?.kind === "leads") return {...original,count,save:false,excludedHandles};
+    // Keep first-party service and profile verification for this research scope.
+    const area = /^(?:find|list|identify|get) \d+ landscape design (?:companies|businesses|firms) in (san jose|san francisco|oakland)(?:, california)?\b/i.exec(prior)?.[1]?.toLowerCase();
+    if (area && publicInstagramResearchQuery(prior) && !/\b(?:only|exclude|without|except|licensed|ratings?|followers?|budget|save|csv)\b/i.test(prior)) {
+      return {kind:"leads",count,area,trade:"landscaping",save:false,savedOnly:false,excludedHandles,officialDesign:true};
+    }
+    return;
+  }
+}
+
 export function fastPlan(task:string, history: Array<{role:string;text:string}> = []):Workflow|undefined {
   if (task.includes("USER ATTACHMENTS") || task.startsWith("Continue the interrupted task")) return;
   const request = currentBrowserRequest(task).replace(/^Benchmark [A-Z] [—–-] /i,"").replace(/\s+/g," ").trim();
@@ -235,6 +267,8 @@ export function fastPlan(task:string, history: Array<{role:string;text:string}> 
       && campaignFollowRequest.test(campaignRequest)) {
     return {kind:"instagram_campaign", followRequested:true};
   }
+  const more = moreBusinessPlan(request,history);
+  if (more) return more;
   const reddit = /^Prepare the Bay Area Reddit campaign draft(?: about (sewer bids))?[.!]?$/i.exec(request);
   if (reddit) return {kind:"reddit_campaign",...(reddit[1]?{topic:"sewer bids" as const}:{})};
   if (sfJunkHaulerCountRequest.test(request)) return {kind:"sf_junk_hauler_count"};
@@ -321,7 +355,7 @@ export async function verifiedLandscapeDesignCandidate(
     const linked = [...evidence.matchAll(/https?:\/\/(?:www\.)?instagram\.com\/[a-z0-9_.]+\/?/g)]
       .some(hit => profile(hit[0]) === candidate.handle);
     return linked && new RegExp("\\b" + area + "\\b", "i").test(evidence)
-      && /\b(?:landscape (?:and garden )?design|landscape architect(?:ure|s)?|design[- ]build landscape)\b/i.test(evidence);
+      && landscapeDesignEvidence.test(evidence);
   });
 }
 
@@ -416,7 +450,67 @@ function prepareRedditCampaign(topic?: "sewer bids") {
     "\nCheck the thread and community rules before using this draft. No public action was taken."};
 }
 
-export async function executeFast(plan:Workflow,dir:string,signal:AbortSignal,search=publicSearchHits,workspace=WORKSPACE_ROOT) {
+async function verifyMoreDesigners(plan: Plan, dir: string, signal: AbortSignal, search: typeof publicSearchHits, readSource: typeof fetchUrlText) {
+  const deadline = AbortSignal.timeout(7500);
+  const lookupSignal = AbortSignal.any([signal,deadline]);
+  const found = new Map<string, {title:string;source:string}>();
+  const useSource = async (source: string) => {
+    const page = await readSource(source, lookupSignal).catch(() => "");
+    if (!page || lookupSignal.aborted) return;
+    const visible = page.split("\n\nImage candidates",1)[0].split("\n\n").at(-1) || "";
+    if (!landscapeDesignEvidence.test(visible) || !visible.toLowerCase().includes(plan.area)) return;
+    const links = page.split("Published links (page destinations, not independently verified profiles):\n")[1]?.split("\n\n")[0] || "";
+    const handles = [...new Set([...links.matchAll(/https?:\/\/(?:www\.)?instagram\.com\/[^\s]+/gi)].map(match => profile(match[0])).filter(Boolean))];
+    const title = page.match(/^Title: (.+)$/m)?.[1]?.replace(/[\[\]*_`]/g,"").trim();
+    const actual = page.match(/^URL: (https?:\/\/[^\s]+)$/m)?.[1];
+    if (handles.length !== 1 || !title || !actual) return;
+    const handle = handles[0]!;
+    if (!plan.excludedHandles?.has(handle) && !found.has(handle)) found.set(handle,{title,source:actual});
+  };
+  const work = (async () => {
+    const config = search === publicSearchHits ? serperSearchConfig() : null;
+    const query = plan.area + " landscape design company official website Instagram";
+    const searchSignal = AbortSignal.any([lookupSignal,AbortSignal.timeout(3500)]);
+    const signed = config ? serperWebSearch(query,config,searchSignal).then(output =>
+      [...output.matchAll(/\((https?:\/\/[^\s)]+)\)/g)].map(hit=>hit[1])).catch(()=>[]) :
+      search(query,searchSignal).then(hits=>hits.map(hit=>hit.href)).catch(()=>[]);
+    const saved = (await savedRows(dir,lookupSignal)).filter(row=>row.area.toLowerCase().includes(plan.area)
+      && tradeOf(row.service)==="landscaping" && !plan.excludedHandles?.has(row.handle));
+    const seen = new Set<string>();
+    const candidates = (urls: string[]) => urls.filter(source=>{
+      try {
+        const url = new URL(source);
+        const host = url.hostname.replace(/^www\./,"").toLowerCase();
+        if (!/^https?:$/.test(url.protocol) || /(^|\.)(?:instagram|facebook|yelp|houzz|linkedin|reddit|pinterest|youtube|google)\./.test(host) || seen.has(host)) return false;
+        seen.add(host);
+        return true;
+      } catch { return false; }
+    });
+    const savedChecks = Promise.all(candidates(saved.map(row=>row.source)).slice(0,4).map(useSource));
+    const discovered = await signed;
+    if (found.size < plan.count && !lookupSignal.aborted) {
+      await Promise.all(candidates(discovered).slice(0,8).map(useSource));
+    }
+    await savedChecks;
+  })();
+  let onAbort: () => void = () => {};
+  try {
+    await Promise.race([work, new Promise<void>(resolve=>{
+      onAbort = () => resolve();
+      if (lookupSignal.aborted) resolve();
+      else lookupSignal.addEventListener("abort",onAbort,{once:true});
+    })]);
+  } finally { lookupSignal.removeEventListener("abort",onAbort); }
+  signal.throwIfAborted();
+  const results = [...found].slice(0,plan.count);
+  return {success:results.length === plan.count,artifactUrl:undefined,summary:[
+    "**" + results.length + "/" + plan.count + " additional businesses verified.**",
+    ...results.map(([handle,{title,source}])=>"- **"+title+"** — `@"+handle+"`. [Official site]("+source.replaceAll("(", "%28").replaceAll(")", "%29")+")"),
+    results.length < plan.count ? "I couldn't verify more matching official sites within this lookup." : ""
+  ].filter(Boolean).join("\n")};
+}
+
+export async function executeFast(plan:Workflow,dir:string,signal:AbortSignal,search=publicSearchHits,workspace=WORKSPACE_ROOT,readSource=fetchUrlText) {
   signal.throwIfAborted();
   if (plan.kind === "reddit_campaign") return prepareRedditCampaign(plan.topic);
   if (plan.kind === "instagram_campaign") return prepareInstagramCampaign(dir,signal,plan.followRequested);
@@ -428,13 +522,14 @@ export async function executeFast(plan:Workflow,dir:string,signal:AbortSignal,se
     try{return {success:true,summary:runCalculation(plan.expression),artifactUrl:undefined};}
     catch{return {success:false,summary:"I couldn't evaluate that arithmetic expression. Check the numbers and operators.",artifactUrl:undefined};}
   }
+  if (plan.officialDesign) return verifyMoreDesigners(plan,dir,signal,search,readSource);
   const found=new Map<string,Row>();
   const add=(row:Row)=>{
     const service=tradeOf(row.service);
     const area=bay.exec(row.area)?.[0];
     if(!area || !service || (plan.trade && service!==plan.trade))return;
     if(plan.area!=="bay area" && !new RegExp("\\b"+plan.area+"\\b","i").test(row.area))return;
-    if(!found.has(row.handle))found.set(row.handle,{...row,service,area:plan.area==="bay area"?area:plan.area});
+    if(!plan.excludedHandles?.has(row.handle) && !found.has(row.handle))found.set(row.handle,{...row,service,area:plan.area==="bay area"?area:plan.area});
   }
   for(const row of await savedRows(dir,signal)) add(row);
 
@@ -443,7 +538,8 @@ export async function executeFast(plan:Workflow,dir:string,signal:AbortSignal,se
     const width=envInteger("BROWSER_AGENT_RESEARCH_CONCURRENCY",4,1,10);
     const queries=(plan.trade ? (plan.area==="bay area"?["bay area","san jose","san francisco","oakland","fremont","berkeley"]:[plan.area])
       .map(city=>plan.trade+" "+city) : Object.keys(trades).map(service=>service+" "+plan.area)).slice(0,limit);
-    for(let i=0;i<queries.length && found.size<plan.count;i+=width){
+    const queryLimit = plan.excludedHandles ? width * 2 : queries.length;
+    for(let i=0;i<Math.min(queryLimit, queries.length) && found.size<plan.count;i+=width){
       signal.throwIfAborted();
       const batch=await Promise.allSettled(queries.slice(i,i+width).map(q=>search("site:instagram.com "+q,signal)));
       signal.throwIfAborted();
